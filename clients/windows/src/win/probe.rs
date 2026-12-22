@@ -110,7 +110,7 @@ pub fn raw_windows() -> Vec<RawWindow> {
     hwnds.into_iter().map(raw_window).collect()
 }
 
-fn class_name(h: HWND) -> String {
+pub fn class_name(h: HWND) -> String {
     let mut buf = [0u16; 256];
     // SAFETY: buf is a valid out buffer; a stale handle yields 0 characters.
     let n = unsafe { GetClassNameW(h, &mut buf) };

@@ -43,6 +43,7 @@ def el(n, role, title=None, x=0, y=0, w=24, h=8, **kw):
 
 
 SEARCH = el(3, "AXSearchField", "Search", 2, 50, w=60)
+RESULTS = el(9, "AXStaticText", "Results", 110, 86, w=16)
 REPORT = el(4, "AXLink", "Report 01", 2, 70)
 DELETE = el(5, "AXButton", "Delete selected", 60, 70, w=40)
 FIELD = dict(role="AXSearchField", title="Search")
@@ -227,7 +228,7 @@ def test_a_report_read_before_the_last_focus_move_does_not_count(monkeypatch):
 
     ran, asked = run(
         monkeypatch,
-        [SEARCH],
+        [SEARCH, RESULTS],
         ['type #3 "x"\nclick 120 90\n', 'press return\ndone "x"\n'],
         on_cmd=slow_read,
         step_done=0.0,
@@ -246,7 +247,7 @@ def test_a_report_read_after_the_last_focus_move_counts(monkeypatch):
 
     ran, asked = run(
         monkeypatch,
-        [SEARCH],
+        [SEARCH, RESULTS],
         ['type #3 "x"\nclick 120 90\n', 'press return\ndone "x"\n'],
         on_cmd=fresh_read,
         step_done=0.0,

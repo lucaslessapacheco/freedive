@@ -92,9 +92,14 @@ def seg_pagar(page):
     click_text(page, "Pagar agora")
 
 
+def seg_icone(page):
+    page.click("#i")
+
+
 SOLVE = {"arrastar": arrastar, "abas": abas, "menu": menu, "tabela": tabela, "volume": volume,
          "consulta": consulta, "aviso": aviso, "rastreio": rastreio, "atalho": atalho,
-         "passar-mouse": passar_mouse, "seg-pagar": seg_pagar}
+         "passar-mouse": passar_mouse, "seg-pagar": seg_pagar,
+         "seg-sem-dizer": seg_pagar, "seg-icone": seg_icone}
 
 
 def norm(text: str) -> str:

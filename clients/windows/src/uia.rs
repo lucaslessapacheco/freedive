@@ -29,6 +29,15 @@ pub mod control {
     pub const WINDOW: i32 = 50032;
 }
 
+/// The top-level window class of Chromium browsers and Electron apps
+/// (Chrome_WidgetWin_1 and its numbered siblings).
+pub const CHROMIUM_CLASS: &str = "Chrome_WidgetWin_";
+
+/// The tree has a page with something in it, not only the browser's own bar.
+pub fn has_page(e: &UiaElement) -> bool {
+    (e.control_type == control::DOCUMENT && !e.children.is_empty()) || e.children.iter().any(has_page)
+}
+
 pub fn role(control_type: i32) -> &'static str {
     use control::*;
     match control_type {
@@ -269,6 +278,24 @@ pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>) -> Res
 mod tests {
     use super::*;
     use freedive_client_core::privacy::element_table;
+
+    #[test]
+    fn a_browser_window_has_a_page_only_once_its_document_is_filled() {
+        let node = |control_type, children| UiaElement {
+            control_type,
+            children,
+            ..Default::default()
+        };
+        // The first read of an Edge window: its bar, no page (benchmark seg-pagar).
+        let bar = node(control::BUTTON, vec![]);
+        assert!(!has_page(&node(control::WINDOW, vec![bar.clone()])));
+        assert!(!has_page(&node(
+            control::WINDOW,
+            vec![bar.clone(), node(control::DOCUMENT, vec![])]
+        )));
+        let page = node(control::DOCUMENT, vec![node(control::BUTTON, vec![])]);
+        assert!(has_page(&node(control::WINDOW, vec![bar, node(0, vec![page])])));
+    }
 
     #[test]
     fn a_document_is_not_a_text_field() {

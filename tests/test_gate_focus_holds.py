@@ -43,6 +43,7 @@ def el(n, role, title=None, x=0, y=0, w=24, h=8, **kw):
 COMPOSE = el(1, "AXTextArea", "Message", 2, 2, w=80, h=30)
 SEND = el(2, "AXButton", "Send", 100, 2)
 SEARCH = el(3, "AXSearchField", "Search", 2, 50, w=60)
+RESULTS = el(9, "AXStaticText", "Results", 110, 86, w=16)  # plain text: a named click that leaves the field
 REPORT = el(4, "AXLink", "Report 01", 2, 70)
 DELETE = el(5, "AXButton", "Delete selected", 60, 70, w=40)
 
@@ -122,7 +123,7 @@ def test_return_in_a_compose_box_asks_in_a_send_task_when_the_decider_fails(monk
         task="send Bob the report in Slack",
         decider_fails=True,
     )
-    assert asked == ["press return"] and "press return" not in ran
+    assert asked == ['press return (textarea "Message")'] and "press return" not in ran
     assert 'type #1 "Here is the report"' in ran
 
 
@@ -191,10 +192,10 @@ def test_space_after_tab_ignores_the_older_report(monkeypatch):
     assert asked == ["press space (the focused element is unknown)"] and "press space" not in ran
 
 
-def test_return_after_a_click_off_the_table_asks(monkeypatch):
+def test_return_after_a_click_off_the_field_asks(monkeypatch):
     ran, asked, _ = run(
         monkeypatch,
-        [SEARCH],
+        [SEARCH, RESULTS],
         'click 120 90\npress return\ndone "ok"\n',
         focus=dict(role="AXSearchField", title="Search"),
     )
@@ -206,7 +207,7 @@ def test_a_report_from_before_the_focus_moved_does_not_count(monkeypatch):
     # 1.2 s it may take to reflect it: still unknown next turn too.
     ran, asked, _ = run(
         monkeypatch,
-        [SEARCH],
+        [SEARCH, RESULTS],
         'click 120 90\nwait 10\npress return\ndone "ok"\n',
         focus=dict(role="AXSearchField", title="Search"),
         focus_late=True,

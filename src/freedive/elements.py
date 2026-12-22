@@ -186,6 +186,9 @@ class ElementStore:
         self._changed = asyncio.Event()  # frame updates, including unchanged tables
         self._replaced = asyncio.Event()  # Live lookups wait for new contents only
         self.received = 0
+        # The client said it sends tables (ax.elements.foreground): none yet
+        # means the screen was not read, not that nothing has a name.
+        self.expected = False
 
     def put(self, table: ElementTable) -> None:
         self.latest = table
@@ -224,9 +227,13 @@ class ElementStore:
             await self._replaced.wait()
         return self.latest
 
-    async def wait_for(self, seq: int, width: int, height: int, timeout: float = 0.3) -> ElementTable | None:
+    async def wait_for(
+        self, seq: int, width: int, height: int, timeout: float = 0.3, first: bool = False
+    ) -> ElementTable | None:
         """The newest table for this frame size, waiting (bounded) for one
-        read at or after frame `seq` when the newest is older."""
+        read at or after frame `seq` when the newest is older. `first`: wait
+        for the very first table too (otherwise a client that has sent none
+        is not waited for)."""
         loop = asyncio.get_running_loop()
         end = loop.time() + timeout
         while True:
@@ -234,7 +241,7 @@ class ElementStore:
             if t is not None and t.frame_seq >= seq:
                 break
             left = end - loop.time()
-            if left <= 0 or self.received == 0:
+            if left <= 0 or (self.received == 0 and not first):
                 break
             self._changed.clear()
             try:

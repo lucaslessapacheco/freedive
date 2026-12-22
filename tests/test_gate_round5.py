@@ -94,7 +94,10 @@ def test_a_refused_shortcut_in_the_last_turn_does_not_block_the_let_go(monkeypat
 def test_a_click_on_a_document_or_terminal_leaves_the_focus_unknown(monkeypatch, role):
     page = el(3, role, "Page", 2, 50, w=60)
     ran, asked = run(monkeypatch, [page], ['click 10 54\npress return\ndone "x"\n'])
-    assert asked == [f"press return {UNKNOWN}"], asked
+    # A document's name is the page's, not that of what is clicked: the click
+    # itself asks. In a terminal it only puts the caret there.
+    first = "click 10 54 (the click target has no name)" if role == "document" else f"press return {UNKNOWN}"
+    assert asked == [first], asked
 
 
 # ------------------------------------------------ Pagó

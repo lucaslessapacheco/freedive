@@ -13,6 +13,8 @@
 //! none of those patterns). One action is chosen in `uia::plan_act`; never a
 //! password field.
 
+use std::collections::HashSet;
+
 use freedive_client_core::backend::{Accessibility, AxAction};
 use freedive_client_core::privacy::{AxNode, TargetBinding};
 use freedive_client_core::protocol::AxElement;
@@ -52,6 +54,10 @@ fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
     move |e| format!("uia: {what}: {e}")
 }
 
+/// How long the first read of a browser window waits for its page: 6 x 150 ms.
+const PAGE_TRIES: u32 = 6;
+const PAGE_WAIT: std::time::Duration = std::time::Duration::from_millis(150);
+
 pub struct WinAx {
     uia: IUIAutomation,
     cache: IUIAutomationCacheRequest,
@@ -60,6 +66,8 @@ pub struct WinAx {
     last: Vec<UiaElement>,
     /// Full screen: only this top-level window is read (the one in front).
     only: Option<isize>,
+    /// Browser windows whose page was already waited for.
+    woken: HashSet<isize>,
 }
 
 impl WinAx {
@@ -81,6 +89,7 @@ impl WinAx {
                 cache,
                 store: Vec::new(),
                 only: None,
+                woken: HashSet::new(),
                 last: Vec::new(),
             })
         }
@@ -198,6 +207,25 @@ impl Accessibility for WinAx {
                 Err(_) => continue, // closed between the list and the read
             };
             let mut e = self.read(&root, false, 0)?;
+            // Chromium (Edge, Chrome, Electron) builds the page's tree only
+            // after someone asks: the first read has the title bar alone, and
+            // a click on the page would have no name. Waited for once per window.
+            if self.woken.insert(hwnd) && probe::class_name(probe::hwnd(hwnd)).starts_with(uia::CHROMIUM_CLASS) {
+                for _ in 0..PAGE_TRIES {
+                    if uia::has_page(&e) {
+                        break;
+                    }
+                    std::thread::sleep(PAGE_WAIT);
+                    // SAFETY: as above.
+                    let Ok(r) = (unsafe {
+                        self.uia
+                            .ElementFromHandleBuildCache(probe::hwnd(probe::owner_of(probe::hwnd(hwnd)).1), &self.cache)
+                    }) else {
+                        break;
+                    };
+                    e = self.read(&r, false, 0)?;
+                }
+            }
             map_rects(&mut e, region, frame);
             self.last.push(e);
         }

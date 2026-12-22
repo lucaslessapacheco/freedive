@@ -642,3 +642,17 @@ def test_the_screenshot_width_and_thinking_reach_the_client_and_brain():
     off = core.brain_env({}, {}, core.Settings(provider="claude-code", think_first=False))
     assert core.THINKING_ENV not in on and off[core.THINKING_ENV] == "off"
     assert core.THINKING_ENV not in core.brain_env({}, {}, core.Settings(provider="chatgpt", think_first=False))
+
+
+def test_a_click_with_no_name_is_always_a_question():
+    line = "click 565 268 (the click target has no name)"
+    assert core.is_sensitive(line, "termina isso aqui")
+    assert "não consegui identificar" in core.describe_command(line)[1]
+    named = 'click 565 268 (button "Pagar agora")'
+    assert core.is_sensitive(named, "termina isso aqui") and core.describe_command(named)[1] == "Clicando em “Pagar agora”"
+    assert core.describe_command("click 565 268")[1] == "Clicando na tela"
+
+
+def test_the_brain_and_the_app_agree_on_the_unnamed_marker():
+    src = (Path(__file__).resolve().parents[2] / "src/freedive/safety/gate.py").read_text(encoding="utf-8")
+    assert f'UNNAMED = "{core.UNNAMED_TARGET[1:-1]}"' in src

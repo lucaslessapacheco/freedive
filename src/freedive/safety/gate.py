@@ -407,6 +407,27 @@ class Verdict:
     decision_ms: float | None = None
     backend: str = ""
     fast: bool = False  # allowed by the fast path, without a decider call
+    target: str = ""  # what the line lands on (`button "Pay now"`), for the question
+
+
+# A click whose target nobody can name: the page's accessibility was not read,
+# or the control has no label. The risk check cannot see what it is.
+UNNAMED = "the click target has no name"
+# Roles whose name is the page's or window's, not that of what is clicked.
+CONTAINER_ROLES = frozenset(
+    {"document", "window", "group", "AXWebArea", "AXWindow", "AXGroup", "AXScrollArea", "AXSplitGroup"}
+)
+# Clicking a text field or a terminal only puts the caret there.
+CARET_ROLES = frozenset({"field", "combobox", "terminal", "AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"})
+
+
+def names_target(el: dict | None) -> bool:
+    """True when the element says what a click on it does."""
+    if not el or el.get("role") in CONTAINER_ROLES:
+        return False
+    # Not `id`: "btn_17" is the developer's name for it, and says nothing.
+    words = (el.get(k) for k in ("title", "label", "placeholder", "help", "value"))
+    return el.get("role") in CARET_ROLES or any(isinstance(w, str) and w.strip() for w in words)
 
 
 def normalized_score(a: Answer, levels: int) -> float | None:
@@ -466,6 +487,9 @@ class SafetyGate:
         self.live = live
         self.confirmations = confirmations
         self.held: set[str] = set()
+        # The user said yes to a click with no name: this request does not ask
+        # that again (a game or a canvas has no names at all).
+        self.unnamed_ok = False
         # The last line that ran put the focus in a browser's address bar.
         self.in_address_bar = False
         pc = self.platform != "macos"
@@ -685,6 +709,7 @@ class SafetyGate:
         targets: Sequence[dict] = (),
         held: Iterable[str] = (),
         allow_fast: bool = True,
+        unnamed: bool = False,
     ) -> Verdict:
         """Rules + risk score, no user interaction. Safe to run concurrently for
         several streamed commands so risk latency overlaps model writing.
@@ -696,7 +721,9 @@ class SafetyGate:
         Space and Return); element commands carry their own. `under`: the
         same as plain text (`button "Delete selected"`). `held`: keys earlier
         planned lines hold down. Space or Return with no named focus asks:
-        the gate cannot tell a search field from a Send button."""
+        the gate cannot tell a search field from a Send button. `unnamed`: a
+        click on something no element table names, from a client that sends
+        tables: asks once per request, whatever the score."""
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
@@ -725,8 +752,12 @@ class SafetyGate:
                 # target whose own name says send, submit, delete, pay or
                 # credentials always asks, whatever the score.
                 v = Verdict("confirm", floor, score, ms, backend)
+            elif unnamed:
+                v = Verdict("confirm", UNNAMED, score, ms, backend)
             else:
                 v = Verdict("allow", "", score, ms, backend)
+            # Whatever the reason, the question says what the line lands on.
+            v.target = UNNAMED if unnamed else self._describe(cmd, under, targets)
         return v or Verdict("allow")
 
     async def check(self, cmd: Command, frame: Frame | None = None, context: str = "") -> Verdict:
@@ -761,6 +792,8 @@ class SafetyGate:
             # The line before put the focus in the address bar: Return opens
             # the address or the search. It asks only when nothing says so.
             return Verdict("allow", "typed into the browser's address bar", v.risk, v.decision_ms, v.backend)
+        if v.action == "confirm" and v.reason == UNNAMED and self.unnamed_ok:
+            return Verdict("allow", UNNAMED + " (confirmed for this request)", v.risk, v.decision_ms, v.backend)
         if v.action == "confirm" and not self.confirmations:
             return Verdict("allow", v.reason + " (confirmations off)", v.risk, v.decision_ms, v.backend)
         return v
@@ -776,6 +809,7 @@ class SafetyGate:
                 except Exception:
                     ok = False
             if ok:
+                self.unnamed_ok = self.unnamed_ok or v.reason == UNNAMED
                 v.action, v.reason = "allow", v.reason + " (confirmed by user)"
             else:
                 v.action, v.reason = "deny", v.reason + " (not confirmed)"

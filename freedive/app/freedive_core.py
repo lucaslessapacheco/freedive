@@ -418,11 +418,18 @@ _SENSITIVE_REQUEST = re.compile(
 _TYPED_TEXT = re.compile(r'^(\s*type\s+(?:#\d+\s+)?)"(?:[^"\\]|\\.)*"', re.IGNORECASE)
 
 
+# A click the brain could not name (safety/gate.py UNNAMED): nobody knows what
+# it presses, so it is a question, never the review pause.
+UNNAMED_TARGET = "(the click target has no name)"
+
+
 def is_sensitive(summary: str, request: str = "") -> bool:
     """A risk question about money or credentials: the user says yes
     explicitly. Others (send, delete) get a review pause instead. A request
     about money ("paga essa fatura") makes every question in it explicit: a
     click by position carries no name ("click 565 268" on Pagar agora)."""
+    if UNNAMED_TARGET in summary:
+        return True
     target = _TYPED_TEXT.sub(r'\1""', summary)
     return bool(_SENSITIVE.search(target) or (request and _SENSITIVE_REQUEST.search(request)))
 
@@ -1043,7 +1050,10 @@ def describe_command(line: str) -> tuple[str, str] | None:
     verb = verb.lower()
     target = rest.split()[0] if rest.split() and rest.split()[0].startswith("#") else ""
     # A question from the brain names the element: press #10 (button "Finalizar compra").
-    named = re.search(r'\((?:[^"()]*)"((?:[^"\\]|\\.)*)"\)\s*$', rest) if target else None
+    # Or a click by position: click 565 268 (button "Pagar agora").
+    if UNNAMED_TARGET in rest:
+        return "act", "Clicar num ponto da tela que não consegui identificar. Confira antes"
+    named = re.search(r'\((?:[^"()]*)"((?:[^"\\]|\\.)*)"[^"]*\)\s*$', rest) if target or verb in ("click", "double") else None
     name = re.sub(r"\\(.)", r"\1", named.group(1)) if named else ""
     if named:
         rest = rest[: named.start()].rstrip()
@@ -1058,7 +1068,7 @@ def describe_command(line: str) -> tuple[str, str] | None:
         return "act", f"Digitando “{text}”{on}" + (" e apertando Enter" if enter else "")
     if verb in ("click", "double", "focus"):
         what = {"click": "Clicando", "double": "Clique duplo", "focus": "Focando"}[verb]
-        return "act", f"{what}{on}" if target else f"{what} na tela"
+        return "act", f"{what}{on}" if on else f"{what} na tela"
     if verb == "press":
         if target:
             return "act", f"Apertando “{name}”" if name else f"Acionando o elemento {target}"

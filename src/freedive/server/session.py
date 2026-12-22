@@ -852,7 +852,7 @@ class Session:
             gate=WireGate(self, decision),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
-            elements=self.elements if self.elements_allowed else None,
+            elements=self._element_store(),
             app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
             telemetry=self.telemetry,
             config=BrainConfig(
@@ -1217,6 +1217,12 @@ class Session:
         if self.local:
             return False
         return bool(self.target_app) or "ax.elements.foreground" in self.capabilities
+
+    def _element_store(self) -> ElementStore | None:
+        if not self.elements_allowed:
+            return None
+        self.elements.expected = "ax.elements.foreground" in self.capabilities
+        return self.elements
 
     async def ax_query(self):
         """Actionable elements of the session's target app (only that app when

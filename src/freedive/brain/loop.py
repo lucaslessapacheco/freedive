@@ -44,7 +44,7 @@ from ..decide.base import Decider
 from ..open_links import SCHEME
 from ..providers.base import Message, Provider
 from ..redact import error_text
-from ..safety.gate import AX_FOCUS_FAILED, FOCUS_KEYS, MODIFIER_KEYS, SafetyGate, Verdict, leaves_field_at
+from ..safety.gate import AX_FOCUS_FAILED, FOCUS_KEYS, MODIFIER_KEYS, SafetyGate, Verdict, leaves_field_at, names_target
 from ..safety.killswitch import KillSwitch
 from ..tasks import TaskStore
 from ..telemetry import Telemetry
@@ -645,8 +645,24 @@ class Brain:
             self.feedback.append(line)
 
     def _hit(self, x: int, y: int) -> dict | None:
-        """The smallest element of this turn's table under a point, or None."""
-        table = self.table
+        """The smallest element under a point: in this turn's table or, when
+        that one cannot name it, in the newest one. A browser fills its table
+        in only after the first read, so the turn may have started without
+        the page (benchmark seg-pagar). None when neither has any."""
+        el = self._hit_in(self.table, x, y)
+        if names_target(el) or self.elements is None or self.table is None and self.elements.latest is None:
+            return el
+        ref = self.table or self.elements.latest
+        newest = self.elements.for_frame(ref.width, ref.height)
+        return self._hit_in(newest, x, y) or el
+
+    def _reads_elements(self) -> bool:
+        """The client sends element tables, or said it will."""
+        s = self.elements
+        return s is not None and bool(s.received or getattr(s, "expected", False))
+
+    @staticmethod
+    def _hit_in(table, x: int, y: int) -> dict | None:
         if table is None:
             return None
         hits = [
@@ -752,7 +768,13 @@ class Brain:
                 self._focus = el if el and el.get("role") in TEXT_ROLES else None
             else:
                 self._focus = None
-        return {"targets": targets, "held": held}
+        # A client that sends tables, and a click none of them can name.
+        clicked = v in ("click", "double") and "x" in a
+        unnamed = (
+            (clicked and not names_target(targets[0] if targets else None))
+            or (v == "el_press" and not names_target(a.get("element")))
+        ) and self._reads_elements()
+        return {"targets": targets, "held": held} | ({"unnamed": True} if unnamed else {})
 
     async def _let_go_before_exit(self, why: str) -> None:
         """A run is ending (done, early done, max turns, timeout, an
@@ -1279,7 +1301,14 @@ class Brain:
         # The element table read for this frame (the client sends it just
         # after the frame); none when the client sends no tables or its newest
         # one is for another frame size.
-        self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
+        # The first one may take longer: a browser builds its table on demand.
+        self.table = (
+            await self.elements.wait_for(
+                frame.seq, frame.width, frame.height, **({"timeout": 1.2, "first": True} if turn == 1 else {})
+            )
+            if self.elements
+            else None
+        )
         # A new turn: lines that move focus have run, and client_focus() reads
         # their time against the client's reports instead.
         self._client_stale = False
@@ -1747,6 +1776,7 @@ class Brain:
 
     async def _run(self, task: str) -> RunResult:
         self.task = task
+        self.gate.unnamed_ok = False
         start = self.clock.now()
         if self.tasks.active() is None:
             if self.note_task_id is None:
