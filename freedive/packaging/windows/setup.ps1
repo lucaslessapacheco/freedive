@@ -31,6 +31,25 @@ function Fail($text) {
   exit 1
 }
 
+# Setup (Inno Setup 6.7 and later) runs with Windows' RedirectionGuard on, and
+# so does this script: a folder link made without administrator rights cannot
+# be followed (os error 448, "untrusted mount point"). uv makes such a link,
+# python\cpython-3.12-..., to the real folder python\cpython-3.12.N-...; only
+# the real folder is used here (issue #1).
+function Test-Runs($exe) {
+  if (-not (Test-Path -LiteralPath $exe)) { return $false }
+  try { & $exe -B -c "import sys" 2>$null | Out-Null; return ($LASTEXITCODE -eq 0) } catch { return $false }
+}
+
+function Find-Python {
+  if (-not (Test-Path -LiteralPath $env:UV_PYTHON_INSTALL_DIR)) { return $null }
+  Get-ChildItem -LiteralPath $env:UV_PYTHON_INSTALL_DIR -Directory -Force |
+    Where-Object { $_.Name -match '^cpython-3\.12\.(\d+)-' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+    Sort-Object { [int]($_.Name -replace '^cpython-3\.12\.(\d+)-.*$', '$1') } -Descending |
+    ForEach-Object { Join-Path $_.FullName "python.exe" } |
+    Where-Object { Test-Runs $_ } | Select-Object -First 1
+}
+
 try {
   $Setup = Join-Path $Dest "setup"
   $Uv = Join-Path $Setup "uv.exe"
@@ -48,9 +67,20 @@ try {
   $Runtime = Join-Path $Dest "runtime"
   $Py = Join-Path $Runtime "Scripts\python.exe"
   Write-Host "[1/3] Python 3.12 em $Runtime"
-  if (-not (Test-Path -LiteralPath $Py)) {
-    & $Uv venv --quiet --python 3.12 $Runtime
-    if ($LASTEXITCODE -ne 0) { Fail "não consegui preparar o Python (sem internet?)" }
+  if (-not (Test-Runs $Py)) {
+    # New, half made, or made by an older installer through uv's link.
+    if (Test-Path -LiteralPath $Runtime) { Remove-Item -LiteralPath $Runtime -Recurse -Force }
+    $Base = Find-Python
+    if (-not $Base) {
+      # Its exit code says nothing here: with RedirectionGuard on, Python is
+      # unpacked and only the link fails. What counts is a Python that runs.
+      & $Uv python install --quiet --no-bin --no-registry 3.12
+      $Base = Find-Python
+    }
+    if (-not $Base) { Fail "não consegui baixar o Python (sem internet?)" }
+    # Python's own venv, not uv's: uv writes the link as the runtime's home.
+    & $Base -m venv --without-pip $Runtime
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Runs $Py)) { Fail "não consegui preparar o Python em $Runtime" }
   }
 
   Write-Host "[2/3] Cérebro do FreeDive ($($Wheel.Name)) com a voz local"

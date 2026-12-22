@@ -112,6 +112,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           $base = & $py -c "import sys; print(sys.base_prefix)"
           if (-not $base.StartsWith($dir)) { Write-Error "Python outside the install folder: $base"; exit 1 }
+          # Not through uv's folder link: Setup's RedirectionGuard refuses it on a normal
+          # account (issue #1). This runner is an administrator, so only the path shows it.
+          if ((Get-Item -LiteralPath $base -Force).LinkType) { Write-Error "the runtime goes through a link: $base"; exit 1 }
           foreach ($f in "bin\freedive-windows.exe", "app\freedive_app.pyw", "app\freedive.ico", "uninstall.ps1") {
             if (-not (Test-Path "$dir\$f")) { Write-Error "missing $f"; exit 1 }
           }

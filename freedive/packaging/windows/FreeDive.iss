@@ -83,7 +83,9 @@ Name: "{userprograms}\FreeDive"; Filename: "{app}\runtime\Scripts\pythonw.exe"; 
 Name: "{userdesktop}\FreeDive"; Filename: "{app}\runtime\Scripts\pythonw.exe"; Parameters: """{app}\app\freedive_app.pyw"""; WorkingDir: "{app}"; IconFilename: "{app}\app\freedive.ico"; Comment: "FreeDive"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\runtime\Scripts\pythonw.exe"; Parameters: """{app}\app\freedive_app.pyw"""; WorkingDir: "{app}"; Description: "{cm:Launch}"; Flags: postinstall nowait skipifsilent
+; Through Explorer: started by Setup itself, FreeDive would inherit its
+; RedirectionGuard and could not run a Claude or Codex kept behind a folder link (nvm).
+Filename: "{win}\explorer.exe"; Parameters: """{userprograms}\FreeDive.lnk"""; Description: "{cm:Launch}"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\uninstall.ps1"" -Dest ""{app}"""; Flags: runhidden waituntilterminated; RunOnceId: "FreeDiveUninstall"
