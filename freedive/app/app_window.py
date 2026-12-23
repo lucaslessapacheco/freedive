@@ -133,6 +133,22 @@ def make_handler(fd: FreeDive):
                 return self._json({"error": tr("Não consegui transcrever: {e}", e=e)}, 502)
             return self._json({"text": text})
 
+        def _agent(self):
+            """Another AI on this PC (mcp_server.py): its own token, and only these requests."""
+            if not (self._host_ok() and fd.agent_ok(self.headers.get("X-FD-Agent", ""))) or self.headers.get("Origin"):
+                return self._json({"error": tr("sem acesso")}, 403)
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(min(max(size, 0), 65536)) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError
+            except ValueError:
+                return self._json({"error": tr("pedido inválido")}, 400)
+            try:
+                return self._json(fd.agent_call(body))
+            except core.RequestError as e:  # ConsentNeeded too: only the window can give it
+                return self._json({"error": str(e)}, 409)
+
         def _sheet(self):
             """A spreadsheet the user picked: its bytes, its name and the routine in the query."""
             try:
@@ -166,6 +182,8 @@ def make_handler(fd: FreeDive):
             return self._json({"ok": True})
 
         def do_POST(self):
+            if urlsplit(self.path).path == "/api/agent":
+                return self._agent()
             if not self._authed():
                 return self._json({"error": tr("sem acesso")}, 403)
             if urlsplit(self.path).path == "/api/voice":
@@ -189,6 +207,8 @@ def make_handler(fd: FreeDive):
                     fd.teach_start(str(body.get("name") or ""))
                 elif path == "/api/lesson/suggestion":
                     fd.suggestion(str(body.get("key") or ""), body.get("accept") is True)
+                elif path == "/api/agents":
+                    fd.allow_agents(body.get("on") is True)
                 elif path == "/api/sheet/run":
                     cols = body.get("columns")
                     fd.sheet_run(str(body.get("id") or ""), cols if isinstance(cols, dict) else {},

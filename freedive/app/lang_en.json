@@ -583,5 +583,13 @@
  "Continuar (faltam {0})": "Continue ({0} left)",
  "Rodar {0} linhas": "Run {0} rows",
  "Baixar relatório": "Download report",
- "{0} em “{1}”": "{0} in “{1}”"
+ "{0} em “{1}”": "{0} in “{1}”",
+ "Isso só o usuário pode pedir, na janela do FreeDive.": "Only the user can ask for that, in the FreeDive window.",
+ "Outras IAs": "Other AIs",
+ "Deixar outras IAs pedirem tarefas": "Let other AIs ask for tasks",
+ "Claude, Codex, Cursor e outras, só neste PC e com o FreeDive aberto (MCP). Para enviar, apagar ou pagar, quem responde é sempre você, nesta janela.": "Claude, Codex, Cursor and others, only on this PC and while FreeDive is open (MCP). To send, delete or pay, you are always the one who answers, in this window.",
+ "Rode uma vez no terminal, ou cole a configuração na outra IA:": "Run this once in a terminal, or paste the configuration into the other AI:",
+ "Copiar comando": "Copy command",
+ "Copiar configuração": "Copy configuration",
+ "Copiado.": "Copied."
 }

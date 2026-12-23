@@ -25,6 +25,7 @@ HISTORY_KEEP = 20
 MEMORY_FILE = DATA / "memory.txt"
 LESSONS = DATA / "lessons.json"  # routines the user taught by doing them once
 LESSON_RUN = DATA / "lesson-run.json"  # the one running now, for the client
+AGENTS = DATA / "agents.json"  # where another AI finds this app, only while the user allows it
 CHAT_MEMORY = DATA / "memory-chat.txt"  # what a question asked while a request runs gets as context
 CLIENT = HOME / "bin" / osapi.CLIENT_EXE
 TITLE = core.APP_NAME  # the page's <title>, and so the Edge window's

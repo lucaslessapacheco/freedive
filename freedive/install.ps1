@@ -109,7 +109,7 @@ Write-Host "  cliente ok"
 Step 4 "Copiando a janela do FreeDive"
 # freedive_app.pyw, not freedive.pyw: on Windows a .pyw imports too, and
 # `import freedive` (the brain) must never find the app itself.
-foreach ($f in "freedive_app.pyw", "app_paths.py", "i18n.py", "lang_en.json", "app_brain.py", "app_voice.py", "app_run.py", "app_features.py", "app_window.py", "freedive_core.py", "overlay.py", "companion.py", "instant.py", "routines.py", "numbered.py", "lessons.py", "app_lessons.py", "sheet.py", "controls.ps1", "bar.py", "winapi.py", "make_icon.py", "ui.html", "logo.svg", "icon.png") {
+foreach ($f in "freedive_app.pyw", "app_paths.py", "i18n.py", "lang_en.json", "app_brain.py", "app_voice.py", "app_run.py", "app_features.py", "app_window.py", "freedive_core.py", "overlay.py", "companion.py", "instant.py", "routines.py", "numbered.py", "lessons.py", "app_lessons.py", "sheet.py", "app_agents.py", "mcp_server.py", "controls.ps1", "bar.py", "winapi.py", "make_icon.py", "ui.html", "logo.svg", "icon.png") {
   Copy-Item -LiteralPath (Join-Path $AppSrc $f) -Destination (Join-Path $Dest "app") -Force
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "uninstall.ps1") -Destination $Dest -Force

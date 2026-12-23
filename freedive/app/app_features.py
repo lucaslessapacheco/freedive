@@ -152,6 +152,8 @@ class Features:
             time.sleep(15)
             try:
                 now = datetime.datetime.now()
+                if not (self.running() or self.routine_running):
+                    self.agent_runs = False
                 for name in routines.due(self.settings.schedules, now, last):
                     last[name] = now.strftime("%Y-%m-%d %H:%M")
                     sch = self.settings.schedules[name]

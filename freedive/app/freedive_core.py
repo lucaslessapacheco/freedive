@@ -538,6 +538,7 @@ class Settings:
     routines: dict = field(default_factory=dict)  # name -> requests, done again in order (routines.py)
     schedules: dict = field(default_factory=dict)  # routine name -> {"at": "HH:MM", "days": [0..6], "mode"}
     repeats: dict = field(default_factory=dict)  # requests done more than once, to suggest a routine (lessons.py)
+    other_ais: bool = False  # other AIs on this PC may ask FreeDive for tasks (mcp_server.py)
     update_check: str = "ask"  # ask | on | off: look once a day for a new version on GitHub (asked first)
     update_checked: float = 0.0  # when it last looked (epoch seconds)
 

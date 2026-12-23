@@ -253,6 +253,47 @@ pause, so "rola pra baixo" acts about half a second after you stop talking.
 Steps that are instant commands run with no model; the others go to the model as ordinary requests.
 A step that does not finish stops the routine.
 
+### Teach once (Windows)
+
+Say "aprende a rotina fechamento" ("learn the routine closing"), or press **Teach**
+in Settings, and do the task once. Say "pronto" ("done") or press Esc twice. FreeDive
+then repeats it by the name of each button and field, without the AI. When a control is
+not where it was, the AI does that one step and the routine goes on; after three of
+those it stops and says at which step.
+
+- You approve the whole list of steps once. If the steps change, it asks again.
+  Payments and passwords are asked every time.
+- Passwords are never read: the routine stops there, you type it and say "continua" ("continue").
+- What you type in other fields is kept in `data/lessons.json` on your computer, so the
+  routine can type it again. Do not teach with data you do not want saved there.
+- A request you make three times in two weeks is offered as a routine.
+
+**A spreadsheet, line by line.** Press **Spreadsheet** next to a taught routine and pick an
+`.xlsx` or `.csv`. Columns go to the fields with the same name, and you can change that. One
+yes covers every line; each line is tried once, and a report says which ones finished. Three
+failures in a row stop it.
+
+## Other AIs (MCP)
+
+Claude, Codex, Cursor and other MCP clients on the same computer can ask FreeDive to do a
+task on the screen. It is off until you turn on **Settings > Other AIs**, which also shows
+the command to copy:
+
+```
+claude mcp add freedive -- "<FreeDive>\runtime\Scripts\python.exe" "<FreeDive>\app\mcp_server.py"
+```
+
+| Tool | What it does |
+|---|---|
+| `freedive_run` | asks for a task in Dry run, In app or Whole screen |
+| `freedive_status` | the steps, the reply, and what waits for you |
+| `freedive_routines` | the names of your routines |
+| `freedive_stop` | stops the current task |
+
+FreeDive has to be open. For these requests every sending, deleting and paying step is asked in
+the FreeDive window, and the other AI cannot answer. It also cannot create, change or schedule routines,
+add to the memory, or turn on Whole screen for you.
+
 ## The companion
 
 <p align="center">
@@ -350,6 +391,7 @@ Gemini Live or OpenAI Realtime hears you and watches the screen continuously.
 | Screen frames (in In app: that app's windows only), with ID numbers, cards and balances covered by the privacy shield (Windows, and Linux with tesseract-ocr) | the model you picked (through the CLI, your OpenAI or Anthropic account) | once per planning turn, while a request runs |
 | Before/after pictures of the screen | nowhere: `data\history`, the latest 20 requests | Whole screen and In app requests |
 | The request, the conversation of the last 15 minutes, your notes | the same model | with each request |
+| A taught routine (its steps and what it types) and a spreadsheet | nowhere: `data\lessons.json`; the spreadsheet is not kept | only a step whose control is missing goes to the same model, with that step's text and the screen |
 | Your voice | by default nowhere: transcribed on your PC | unless you pick OpenAI's transcription or a realtime Live model |
 | The action and the screen, for the safety check | OpenAI, when its key is saved (offline otherwise, and always offline with Ollama or Demo) | before clicks and typing |
 | API keys | nowhere: Windows Credential Manager, entries `FreeDive/...` | handed only to the brain process FreeDive starts |
@@ -451,8 +493,9 @@ cargo clippy --locked --manifest-path clients\Cargo.toml --workspace --all-targe
 | Path | What it is |
 |---|---|
 | `freedive/app/freedive_app.pyw` | the app: state, requests, the bar's and the companion's wiring |
-| `freedive/app/app_*.py` | its parts: paths, the brain's process, voice, a request, instant actions and routines, the local server and window |
+| `freedive/app/app_*.py` | its parts: paths, the brain's process, voice, a request, instant actions and routines, taught routines, other AIs, the local server and window |
 | `freedive/app/instant.py`, `routines.py`, `numbered.py` | instant commands, routines, numbers on the controls (no model) |
+| `freedive/app/lessons.py`, `sheet.py`, `mcp_server.py` | taught routines, spreadsheets, the MCP server for other AIs |
 | `freedive/app/freedive_core.py` | every decision, no UI (tested) |
 | `freedive/app/companion.py` | the companion: its flight, states and drawing |
 | `freedive/app/overlay.py` | the bar and Guide's drawings (Tk) |

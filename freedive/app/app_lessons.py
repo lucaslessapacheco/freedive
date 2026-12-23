@@ -352,6 +352,7 @@ class Lessons:
                 if self.sheet is not s or self.running() or self.routine_running:
                     raise core.RequestError(tr("Espere o pedido atual terminar, ou pare com Esc duas vezes."))
                 self.routine_running = s["running"] = True
+                self.agent_runs = False
                 for c in s["columns"]:
                     c["column"] = columns.get(c["step"], -1)
             threading.Thread(target=self._sheet_work, args=(s, columns, mode, app), daemon=True, name="sheet").start()

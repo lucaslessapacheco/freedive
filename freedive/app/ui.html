@@ -322,6 +322,12 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
    <div class="fld"><ul id="r-list" style="list-style:none;margin:0;padding:0;display:grid;gap:8px"></ul></div>
   </div>
 
+  <p class="label">Outras IAs</p>
+  <div class="group">
+   <div class="fld"><div class="line"><span class="grow">Deixar outras IAs pedirem tarefas</span><label class="sw"><input type="checkbox" role="switch" id="o-on" aria-label="Deixar outras IAs pedirem tarefas"><i></i></label></div><small>Claude, Codex, Cursor e outras, só neste PC e com o FreeDive aberto (MCP). Para enviar, apagar ou pagar, quem responde é sempre você, nesta janela.</small></div>
+   <div class="fld" id="o-how" hidden><small>Rode uma vez no terminal, ou cole a configuração na outra IA:</small><pre id="o-cmd" style="white-space:pre-wrap;word-break:break-all;font-size:12px;margin:6px 0"></pre><div class="line" style="gap:8px"><button class="btn sec" id="o-copy" type="button">Copiar comando</button><button class="btn sec" id="o-json" type="button">Copiar configuração</button></div></div>
+  </div>
+
   <p class="label">Preferências</p>
   <div class="group">
    <div class="fld"><label for="s-ui">Idioma do FreeDive</label><select id="s-ui"><option value="auto">Igual ao sistema</option><option value="pt-BR">Português</option><option value="en">English</option></select></div>
@@ -556,6 +562,11 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
  $('m-clear').addEventListener('click', () => memory({action: 'clear'}));
 
  // ---------------------------------------------------------------- taught routines
+ function drawAgents() { const a = S.agents; $('o-on').checked = a.on; $('o-how').hidden = !a.on; $('o-cmd').textContent = a.command; }
+ $('o-on').addEventListener('change', () => api('agents', {on: $('o-on').checked}).catch(e => toast(e.message)));
+ const copy = t => navigator.clipboard.writeText(t).then(() => toast(L('Copiado.')), () => toast(L('Algo deu errado.')));
+ $('o-copy').addEventListener('click', () => copy(S.agents.command));
+ $('o-json').addEventListener('click', () => copy(S.agents.config));
  let lessonsShown = '', sheetFor = '', picked = {};
  $('r-file').addEventListener('change', async () => {
   const f = $('r-file').files[0]; if (!f) return;
@@ -657,6 +668,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   renderAsk();
   drawMemory();
   drawLessons();
+  drawAgents();
   if (atEnd || S.running) feed.scrollTop = feed.scrollHeight;
   const vs = S.voice;
   if (vs && vs.installing) showBanner(L`Baixando a voz local: <b>${Math.round(vs.progress * 100)}%</b>. Pode continuar usando o FreeDive.`);

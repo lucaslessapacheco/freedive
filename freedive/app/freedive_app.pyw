@@ -8,6 +8,7 @@ Windows Credential Manager.
 The app is this file (FreeDive: the state, requests, the bar, settings) and:
     app_paths.py     where the files are          app_run.py       one request
     app_brain.py     the brain's process, keys    app_voice.py     speech and live voice
+    app_agents.py    other AIs using this FreeDive, when allowed (a mixin)
     app_lessons.py   routines taught by doing them once (a mixin)
     app_features.py  instant actions, routines, before/after, update check (a mixin)
     app_window.py    the local HTTP server and the Edge window
@@ -45,6 +46,7 @@ else:
     import linuxapi as osapi
 
 from app_brain import Brain, detect_accounts, message_box, read_keys
+from app_agents import Agents
 from app_features import Features
 from app_lessons import Lessons
 from app_paths import CHAT_MEMORY, CLIENT, LANGUAGES, LOGS, MEMORY_FILE, RUNS, SETTINGS, TITLE
@@ -79,7 +81,7 @@ class BarActions:
         self.fd.bar_moved(spot)
 
 
-class FreeDive(Features, Lessons):
+class FreeDive(Features, Lessons, Agents):
     def __init__(self):
         self.lock = threading.RLock()
         self.changed = threading.Condition(self.lock)  # long-polling windows wait on it
@@ -207,7 +209,7 @@ class FreeDive(Features, Lessons):
                 "running": self.running(),
                 "drive_consent": self.drive_consent,
                 "update": self.update, "update_check": self.settings.update_check,
-                "lessons": self.lessons_state(),
+                "lessons": self.lessons_state(), "agents": self.agents_state(),
                 "asks": [a for a in self.asks.values() if a["deadline"] > time.time()],
                 "talk": dict(self.talk),
                 "voice": self.voice.status(self.settings, self.keys),
@@ -296,7 +298,7 @@ class FreeDive(Features, Lessons):
     # ------------------------------------------------------------ runs
 
     def start_run(self, text: str, mode: str, app: str | None, from_live: bool = False,
-                  spoken: bool = False, lesson: str | None = None) -> None:
+                  spoken: bool = False, lesson: str | None = None, agent: bool = False) -> None:
         if lesson is None and self.lesson_command(text, mode, app):
             return
         with self.lock:
@@ -304,6 +306,8 @@ class FreeDive(Features, Lessons):
                 raise core.RequestError(tr("Espere o pedido atual terminar, ou pare com Esc duas vezes."))
             if self.live.running() and not from_live:
                 raise core.RequestError(tr("O ao vivo está ligado: é só falar. Desligue-o para pedir por texto."))
+            if not self.routine_running:  # a routine's steps keep who asked for it
+                self.agent_runs = agent
             rc = routines.parse(text) if lesson is None else None
             act = instant.match(text) if mode in ("drive", "dry-run") and rc is None and lesson is None else None
         if rc is not None and self._routine_command(rc, text, mode, app):
@@ -534,7 +538,7 @@ class FreeDive(Features, Lessons):
             summary = d[1]
         with self.lock:
             request = self.runs[-1].text if self.runs and self.runs[-1].status == "running" else ""
-        if self.lesson_steps and not core.is_sensitive(raw, request) and lessons.approved_before(raw, self.lesson_steps):
+        if self.lesson_steps and not self.agent_runs and not core.is_sensitive(raw, request) and lessons.approved_before(raw, self.lesson_steps):
             # A step of the routine the user approved whole. Money and passwords
             # still ask, and so does what the model does when the screen changed.
             try:
@@ -542,7 +546,7 @@ class FreeDive(Features, Lessons):
             except core.RequestError:
                 pass
             return
-        if not core.is_sensitive(raw, request) and osapi.can_watch_input():
+        if not core.is_sensitive(raw, request) and osapi.can_watch_input() and not self.agent_runs:
             # Sending, deleting: a short pause to review, as Skydive does. The
             # user cancels by touching the mouse or keyboard; otherwise it goes on.
             # One pause per request: once it went on, the next steps go at once.
@@ -1030,6 +1034,7 @@ class FreeDive(Features, Lessons):
         self.stop_run()
         if self.teaching is not None:
             self.teach_stop()
+        self.close_door()
         self.brain.stop()
         if self.hotkey:
             self.hotkey.stop()
@@ -1050,6 +1055,7 @@ def main() -> None:
     fd.port = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     fd.start_hotkey()
+    fd.open_door()
     fd.boot()
 
     def later(fn, *args):
