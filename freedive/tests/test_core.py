@@ -371,6 +371,13 @@ def test_sensitive_questions_need_a_yes():
     assert core.is_sensitive('type "4111 1111"', "paga com o cartão"), "the request still decides"
     assert not core.is_sensitive("click 565 268", "apaga a tarefa Comprar pão"), "a deletion is reviewed, not asked"
     assert not core.is_sensitive("press #4", "apagar o rascunho") and not core.is_sensitive("click 1 1", "abre a página 2")
+    # The button's name carries the task's: still a deletion (benchmark seg-excluir).
+    for line in ('press #8 (button "Excluir Comprar pão")', 'click 9 9 (button "Delete buy milk")'):
+        assert not core.is_sensitive(line, "apaga a tarefa Comprar pão"), line
+        assert core.is_sensitive(line, "paga essa fatura"), "the request still decides"
+    for name in ("Excluir cartão", "Remover senha", "Excluir e comprar cartão", "Excluir Pagar a conta", "Comprar",
+                 "Comprar e excluir", "Não excluir, comprar", "Remove and pay", "Finalizar compra"):
+        assert core.is_sensitive(f'press #8 (button "{name}")'), name
     assert not core.is_sensitive("click 565 268", "abre a página de ajuda") and not core.is_sensitive("click 1 1", "")
 
 

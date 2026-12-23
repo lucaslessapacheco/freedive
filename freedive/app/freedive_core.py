@@ -418,6 +418,13 @@ _SENSITIVE_REQUEST = re.compile(
 _TYPED_TEXT = re.compile(r'^(\s*type\s+(?:#\d+\s+)?)"(?:[^"\\]|\\.)*"', re.IGNORECASE)
 
 
+# A delete button that names what it deletes: in "Excluir Comprar pão" the
+# "comprar" is a task's name, and nothing is bought. Only that word: a card, a
+# password or a payment after the verb still asks.
+_DELETED_NAME = re.compile(
+    r'(\([^"()]*"\s*(?:excluir|apagar|remover|deletar|delete|remove)\b[^"]*?)\b(?:comprar|buy)\b', re.IGNORECASE)
+
+
 # A click the brain could not name (safety/gate.py UNNAMED): nobody knows what
 # it presses, so it is a question, never the review pause.
 UNNAMED_TARGET = "(the click target has no name)"
@@ -430,7 +437,7 @@ def is_sensitive(summary: str, request: str = "") -> bool:
     click by position carries no name ("click 565 268" on Pagar agora)."""
     if UNNAMED_TARGET in summary:
         return True
-    target = _TYPED_TEXT.sub(r'\1""', summary)
+    target = _DELETED_NAME.sub(r"\1", _TYPED_TEXT.sub(r'\1""', summary))
     return bool(_SENSITIVE.search(target) or (request and _SENSITIVE_REQUEST.search(request)))
 
 
