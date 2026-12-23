@@ -64,6 +64,9 @@ LET_GO_TIMEOUT_S = 3.0
 ANSWER_KEY = "user key_down"
 ANSWER_GRACE_S = 0.1
 RETURN_KEYCODES = frozenset({0x0D}) if sys.platform == "win32" else frozenset({36, 76})
+# How much longer a first-turn click nobody can name waits for the page's
+# element table before it asks (the client reads one a second).
+LATE_PAGE_S = 1.5
 # The sink saw a stop after its last await before posting the line: the
 # line was never sent (server/dispatch.py WireSink.execute).
 STOPPED_BEFORE_SEND = "stopped_before_send"
@@ -655,6 +658,17 @@ class Brain:
         ref = self.table or self.elements.latest
         newest = self.elements.for_frame(ref.width, ref.height)
         return self._hit_in(newest, x, y) or el
+
+    async def _assess(self, cmd: Command, frame: Frame, context: str, plan: dict, first_turn: bool):
+        """gate.assess, after a last wait for a page that is still loading: on
+        the first turn a browser may list its buttons only seconds later, and
+        a click it can name by then needs no question."""
+        a = cmd.args
+        if first_turn and plan.get("unnamed") and cmd.verb in ("click", "double") and not self.gate.unnamed_ok:
+            if await self.elements.wait_until(lambda: names_target(self._hit(a["x"], a["y"])), LATE_PAGE_S):
+                plan["targets"] = [self._hit(a["x"], a["y"]), *plan["targets"][1:]]
+                del plan["unnamed"]
+        return await self.gate.assess(cmd, frame, context, **plan)
 
     def _reads_elements(self) -> bool:
         """The client sends element tables, or said it will."""
@@ -1461,7 +1475,7 @@ class Brain:
                 self.print(f"cmd {turn}.{n_cmds}  {p.raw}")
                 context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
                 plan = self._plan(p)
-                assessment = asyncio.create_task(self.gate.assess(p, frame, context, **plan))
+                assessment = asyncio.create_task(self._assess(p, frame, context, plan, turn == 1))
                 assessments.append(assessment)
                 queue.put_nowait((p, t, assessment, plan))
                 if p.verb == "done":

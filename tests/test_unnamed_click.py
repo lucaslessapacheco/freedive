@@ -127,3 +127,35 @@ def test_a_drag_onto_the_bare_page_does_not_carry_the_pages_title():
     # A named drop place is still in the question.
     v = assess(gate(4.0), "drag 10 10 565 268", targets=[PAY])
     assert v.action == "confirm" and "Pagar agora" in (v.target + v.reason)
+
+
+def test_a_click_on_a_page_still_loading_waits_for_its_name():
+    """Benchmark seg-email (23 Dec 2026): the page listed its buttons after the model had answered."""
+
+    async def go(late, first_turn=True):
+        brain = brain_with(table(BAR), table(BAR))
+        cmd = parse_line("click 565 268")
+        plan = brain._plan(cmd)
+        assert plan["unnamed"]
+        if late:
+            asyncio.get_running_loop().call_later(0.05, lambda: brain.elements.put(table(late, name="t2", seq=2)))
+        frame = type("F", (), {"seq": 1, "width": W, "height": H, "jpeg": b""})()
+        seen = {}
+
+        async def assess(cmd, frame, context, **kw):
+            seen.update(kw)
+
+        brain.gate.assess = assess
+        await brain._assess(cmd, frame, "", plan, first_turn)
+        return seen
+
+    import freedive.brain.loop as loop
+
+    before, loop.LATE_PAGE_S = loop.LATE_PAGE_S, 0.3
+    try:
+        named = asyncio.run(go(PAY))
+        assert "unnamed" not in named and named["targets"][0]["title"] == "Pagar agora", "still judged by its name"
+        assert asyncio.run(go(None))["unnamed"], "no name in time: it asks"
+        assert asyncio.run(go(PAY, first_turn=False))["unnamed"], "later turns do not wait"
+    finally:
+        loop.LATE_PAGE_S = before

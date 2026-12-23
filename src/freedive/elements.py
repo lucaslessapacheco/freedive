@@ -227,6 +227,18 @@ class ElementStore:
             await self._replaced.wait()
         return self.latest
 
+    async def wait_until(self, ready, timeout: float) -> bool:
+        """Wait (bounded) for a newer table that makes `ready()` true."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + timeout
+        while not ready():
+            self._changed.clear()
+            try:
+                await asyncio.wait_for(self._changed.wait(), end - loop.time())
+            except TimeoutError:
+                return bool(ready())
+        return True
+
     async def wait_for(
         self, seq: int, width: int, height: int, timeout: float = 0.3, first: bool = False
     ) -> ElementTable | None:

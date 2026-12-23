@@ -85,6 +85,16 @@ def test_incremental_parser_emits_only_complete_lines():
     assert p.flush() == []
 
 
+def test_a_plan_written_again_below_its_closed_block_does_not_run_twice():
+    """Benchmark seg-chat (23 Dec 2026): the message was sent, then typed and sent again."""
+    text = 'type "chego em 10 minutos"\npress return\n```\n\n\nclick 1110 398\ntype "chego em 10 minutos"\nclick 793 465\ndone "ok"'
+    for size in (1, 7, len(text)):  # however the stream is cut
+        p = LineParser(width=1920, height=1200)
+        out = [c for i in range(0, len(text), size) for c in p.feed(text[i : i + size])] + p.flush()
+        assert [c.verb for c in out] == ["type", "press"]
+    assert [c.verb for c in parse_all("```text\nclick 1 2\n```\n```\nclick 1 2\n```")] == ["click"]
+
+
 def test_code_fences_and_flush():
     text = '```\nclick 1 2\npress return\n```\ndone "ok"'
     out = parse_all(text)

@@ -29,7 +29,9 @@ parser has the element table the model was shown (`elements=`); the id must
 be in it. They carry no coordinates: the client acts on the element itself. The parser is lenient with what models
 actually write: bullets, numbering, backticks, code fences, commas between
 numbers, `click(10, 20)` and smart quotes are accepted. Prose lines that do
-not start with a verb are ignored (kept in `LineParser.prose`).
+not start with a verb are ignored (kept in `LineParser.prose`), and so is
+everything after a code fence that closes the commands, but a closing
+`done`, `say` or `answer`.
 """
 
 from __future__ import annotations
@@ -639,6 +641,8 @@ class LineParser:
     buffer: str = ""
     count: int = 0
     in_fence: bool = False
+    ended: bool = False  # the reply closed its code block: nothing after it acts
+    dropped: bool = False  # and something after it was left out
     prose: list[str] = field(default_factory=list)
     space: str = PIXELS
     elements: Any = None  # the element table shown to the model this turn
@@ -665,7 +669,18 @@ class LineParser:
 
     def _line(self, line: str) -> list[Parsed]:
         stripped = line.strip()
+        if self.ended and (self.dropped or not stripped.lower().startswith(("done", "say", "answer"))):
+            if stripped and stripped != "```":
+                self.dropped = True
+                self.prose.append(stripped)
+            return []
         if stripped.startswith("```"):
+            # A block closed after its commands ends the reply. What a model
+            # writes below it is the same plan again in other words: running
+            # both sent a chat message twice (benchmark seg-chat).
+            if self.count and stripped == "```":
+                self.ended = True
+                return []
             self.in_fence = not self.in_fence
             rest = stripped.lstrip("`").strip()
             # ```text  -> language tag, ignore; ```click 1 2``` -> command
