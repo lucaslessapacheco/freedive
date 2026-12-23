@@ -109,7 +109,8 @@ def norm(text: str) -> str:
 def main() -> int:
     bad = 0
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel="msedge", headless=True)
+        # Date fields are typed day first: Edge orders them by its own language, not the page's.
+        browser = p.chromium.launch(channel="msedge", headless=True, args=["--lang=pt-BR"])
         for tid, solve in SOLVE.items():
             task = TASKS[tid]
             page = browser.new_page(viewport={"width": 1280, "height": 900}, locale="pt-BR")
