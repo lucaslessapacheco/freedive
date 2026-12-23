@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 import freedive_core as core
 import i18n
 from i18n import tr
+import sheet
 
 if sys.platform == "win32":
     import winapi as osapi
@@ -94,6 +95,11 @@ def make_handler(fd: FreeDive):
                 if query.get("wait") == ["1"] and since.lstrip("-").isdigit():
                     fd.wait_change(int(since))
                 return self._json({"v": fd.v} if since == str(fd.v) else fd.state())
+            if url.path == "/api/sheet/report":
+                try:
+                    return self._send(200, fd.sheet_report(), "text/csv; charset=utf-8")
+                except core.RequestError as e:
+                    return self._json({"error": str(e)}, 409)
             if url.path == "/api/shot":
                 q = parse_qs(url.query)
                 shot, which = q.get("id", [""])[0], q.get("w", [""])[0]
@@ -127,6 +133,23 @@ def make_handler(fd: FreeDive):
                 return self._json({"error": tr("Não consegui transcrever: {e}", e=e)}, 502)
             return self._json({"text": text})
 
+        def _sheet(self):
+            """A spreadsheet the user picked: its bytes, its name and the routine in the query."""
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                size = -1
+            if not 0 < size <= sheet.MAX_BYTES:
+                self.close_connection = True
+                return self._json({"error": tr("A planilha passa de 5 MB. Divida em partes.")}, 413)
+            data = self.rfile.read(size)
+            q = parse_qs(urlsplit(self.path).query)
+            try:
+                fd.sheet_load(q.get("name", [""])[0], q.get("file", [""])[0], data)
+            except core.RequestError as e:
+                return self._json({"error": str(e)}, 409)
+            return self._json({"ok": True})
+
         def _live_audio(self):
             """A slice of the microphone in Live mode: 24 kHz PCM16, at most 2 s."""
             try:
@@ -149,6 +172,8 @@ def make_handler(fd: FreeDive):
                 return self._voice()
             if urlsplit(self.path).path == "/api/live/audio":
                 return self._live_audio()
+            if urlsplit(self.path).path == "/api/sheet/load":
+                return self._sheet()
             try:
                 size = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(min(size, 65536)) or b"{}") if size else {}
@@ -164,6 +189,12 @@ def make_handler(fd: FreeDive):
                     fd.teach_start(str(body.get("name") or ""))
                 elif path == "/api/lesson/suggestion":
                     fd.suggestion(str(body.get("key") or ""), body.get("accept") is True)
+                elif path == "/api/sheet/run":
+                    cols = body.get("columns")
+                    fd.sheet_run(str(body.get("id") or ""), cols if isinstance(cols, dict) else {},
+                                 str(body.get("mode") or ""), body.get("app") or None)
+                elif path == "/api/sheet/close":
+                    fd.sheet_close()
                 elif path == "/api/lesson/done":
                     fd.teach_stop()
                 elif path == "/api/lesson/delete":

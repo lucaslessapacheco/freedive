@@ -318,6 +318,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   <p class="label">Rotinas ensinadas</p>
   <div class="group">
    <div class="fld" id="r-new"><div class="line" style="gap:8px"><input id="r-name" class="grow" maxlength="40" placeholder="Ex.: fechamento do dia" aria-label="Nome da rotina"><button class="btn sec" id="r-teach" type="button">Ensinar</button></div><small>Faça a tarefa uma vez: o FreeDive olha os cliques e o que você escreve, e depois repete sozinho. Senhas não são lidas.</small></div>
+   <input type="file" id="r-file" accept=".xlsx,.csv" hidden>
    <div class="fld"><ul id="r-list" style="list-style:none;margin:0;padding:0;display:grid;gap:8px"></ul></div>
   </div>
 
@@ -555,14 +556,48 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
  $('m-clear').addEventListener('click', () => memory({action: 'clear'}));
 
  // ---------------------------------------------------------------- taught routines
- let lessonsShown = '';
+ let lessonsShown = '', sheetFor = '', picked = {};
+ $('r-file').addEventListener('change', async () => {
+  const f = $('r-file').files[0]; if (!f) return;
+  try {
+   const r = await fetch('/api/sheet/load?' + new URLSearchParams({name: sheetFor, file: f.name}), {method: 'POST', headers: {'X-FD': T}, body: f});
+   const j = await r.json().catch(() => ({}));
+   if (!r.ok) throw new Error(j.error || L('Algo deu errado.'));
+   picked = {}; closeSettings();
+  } catch (e) { toast(e.message); }
+ });
+ const sheetCols = s => Object.fromEntries(s.columns.map(c => [c.step, picked[c.step] ?? c.column]));
+ function sheetCard() {
+  const s = S.lessons.sheet;
+  if (!s) return '';
+  const cols = sheetCols(s), left = s.total - s.tried;
+  const rows = s.columns.map(c => `<label style="display:grid;gap:4px;font-size:13px"><span>${esc(c.name || L('Campo'))}</span><select data-col="${c.step}" ${s.running || s.tried ? 'disabled' : ''}><option value="-1">${L`Sempre “${esc(c.taught)}”`}</option>${s.headers.map((h, i) => `<option value="${i}" ${cols[c.step] === i ? 'selected' : ''}>${esc(h)}${s.sample[i] ? ' (' + esc(s.sample[i].slice(0, 30)) + ')' : ''}</option>`).join('')}</select></label>`).join('');
+  const told = s.tried ? `<div style="font-size:13px"><b>${L`${s.ok} de ${s.total} feitas`}</b>${s.failed ? ' · ' + L`Sem terminar: ${s.failed}` : ''}</div>` : '';
+  const acts = s.running ? '' : `<div style="display:flex;gap:8px;flex-wrap:wrap">${left ? `<button type="button" class="btn pri" data-sheet="run">${s.tried ? L`Continuar (faltam ${left})` : L`Rodar ${left} linhas`}</button>` : ''}${s.tried ? `<button type="button" class="btn sec" data-sheet="report">${L('Baixar relatório')}</button>` : ''}<button type="button" class="btn sec" data-sheet="close">${L('Fechar')}</button></div>`;
+  return `<article class="run"><div class="end"><b>${L`${esc(s.file)} em “${esc(s.name)}”`}</b></div>${told}<div style="display:grid;gap:10px;margin:8px 0">${rows}</div>${acts}</article>`;
+ }
+ $('feed').addEventListener('change', e => { const c = e.target.closest('[data-col]'); if (c) picked[c.dataset.col] = Number(c.value); });
+ $('feed').addEventListener('click', async e => {
+  const b = e.target.closest('[data-sheet]'), s = S && S.lessons.sheet;
+  if (!b || !s) return;
+  try {
+   if (b.dataset.sheet === 'run') await api('sheet/run', {id: s.id, columns: sheetCols(s), mode, app: $('app').value || null});
+   else if (b.dataset.sheet === 'close') await api('sheet/close', {});
+   else {
+    const r = await fetch('/api/sheet/report', {headers: {'X-FD': T}});
+    if (!r.ok) throw new Error(L('Algo deu errado.'));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(await r.blob());
+    a.download = s.name.replace(/[^a-z0-9 ]/g, '') + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+   }
+  } catch (x) { if (x.consent) askConsent(); else toast(x.message); }
+ });
  function drawLessons() {
   const t = S.lessons, now = JSON.stringify(t.saved);
   $('r-new').hidden = !t.can;
   if (now === lessonsShown) return;
   lessonsShown = now;
   $('r-list').innerHTML = t.saved.length
-   ? t.saved.map(r => `<li><div class="line" style="gap:8px"><span class="grow">${esc(r.name)}</span><button class="btn sec" type="button" data-rrun="${esc(r.name)}">${L('Rodar')}</button><button class="btn sec" type="button" data-rdel="${esc(r.name)}" aria-label="${L('Apagar')}">×</button></div><details><summary><small>${L`Passos: ${r.steps.length}`}</small></summary><ol style="margin:6px 0 0;padding-left:20px">${r.steps.map(x => `<li><small>${esc(x)}</small></li>`).join('')}</ol></details></li>`).join('')
+   ? t.saved.map(r => `<li><div class="line" style="gap:8px"><span class="grow">${esc(r.name)}</span><button class="btn sec" type="button" data-rrun="${esc(r.name)}">${L('Rodar')}</button><button class="btn sec" type="button" data-rsheet="${esc(r.name)}">${L('Planilha')}</button><button class="btn sec" type="button" data-rdel="${esc(r.name)}" aria-label="${L('Apagar')}">×</button></div><details><summary><small>${L`Passos: ${r.steps.length}`}</small></summary><ol style="margin:6px 0 0;padding-left:20px">${r.steps.map(x => `<li><small>${esc(x)}</small></li>`).join('')}</ol></details></li>`).join('')
    : '<li><small>' + L('Nenhuma rotina ensinada ainda.') + '</small></li>';
  }
  function teachCard() {
@@ -588,6 +623,8 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
  });
  $('r-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('r-teach').click(); } });
  $('r-list').addEventListener('click', async e => {
+  const sh = e.target.closest('[data-rsheet]');
+  if (sh) { sheetFor = sh.dataset.rsheet; $('r-file').value = ''; $('r-file').click(); return; }
   const run = e.target.closest('[data-rrun]'), del = e.target.closest('[data-rdel]');
   try {
    if (run) { closeSettings(); await api('run', {text: L`roda a rotina ${run.dataset.rrun}`, mode, app: $('app').value || null}); }
@@ -615,7 +652,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   $('empty').style.display = S.runs.length || notice || S.live.log.length ? 'none' : '';
   if (!S.runs.length) $('start').innerHTML = startHTML();
   [...feed.querySelectorAll('.run')].forEach(n => n.remove());
-  feed.insertAdjacentHTML('beforeend', runs + teachCard() + liveCard() + notice + suggestCard() + updateCard());
+  feed.insertAdjacentHTML('beforeend', runs + sheetCard() + teachCard() + liveCard() + notice + suggestCard() + updateCard());
   renderLive();
   renderAsk();
   drawMemory();

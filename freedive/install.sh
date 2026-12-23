@@ -159,7 +159,7 @@ echo "$(m "  cliente ok" "  client ok")"
 
 # ---------------------------------------------------------------- 4. app
 step "$(m "Copiando o app e criando o atalho no menu" "Copying the app and adding it to the menu")"
-for f in freedive_app.pyw app_paths.py i18n.py lang_en.json app_brain.py app_voice.py app_run.py app_features.py app_window.py freedive_core.py overlay.py companion.py instant.py routines.py numbered.py lessons.py app_lessons.py linuxapi.py x11layer.py ui.html logo.svg icon.png; do
+for f in freedive_app.pyw app_paths.py i18n.py lang_en.json app_brain.py app_voice.py app_run.py app_features.py app_window.py freedive_core.py overlay.py companion.py instant.py routines.py numbered.py lessons.py app_lessons.py sheet.py linuxapi.py x11layer.py ui.html logo.svg icon.png; do
   install -m 644 "$ROOT/freedive/app/$f" "$DEST/app/$f"
 done
 install -m 755 "$ROOT/freedive/uninstall.sh" "$DEST/uninstall.sh"

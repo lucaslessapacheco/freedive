@@ -12,6 +12,7 @@ import time
 import freedive_core as core
 from i18n import tr
 import lessons
+import sheet
 
 if sys.platform == "win32":
     import winapi as osapi
@@ -20,6 +21,7 @@ else:
 
 from app_paths import CLIENT, LESSON_RUN, LESSONS, SETTINGS, TITLE
 
+MAX_ROW_FAILURES = 3  # lines failing in a row before a spreadsheet stops: the app is not where it should be
 TEACH_MAX_S = 30 * 60  # a lesson left on by mistake ends by itself
 
 
@@ -32,6 +34,7 @@ class Lessons:
         self.lessons = lessons.clean(saved)
         self.teaching: dict | None = None  # {"name", "steps", "proc"} while the user shows a task
         self.lesson_steps: list[dict] | None = None  # the approved steps of the lesson running now
+        self.sheet: dict | None = None  # the spreadsheet loaded: its lines, columns and each line's result
         self.lesson_wait: tuple | None = None  # stopped at a password: what "continua" runs
 
     def save_lessons(self) -> None:
@@ -47,6 +50,7 @@ class Lessons:
             "teaching": {"name": t["name"], "steps": [lessons.describe(s) for s in t["steps"][-6:]], "n": len(t["steps"])}
             if t else None,
             "suggest": lessons.suggested(self.settings.repeats, {*self.lessons, *self.settings.routines}),
+            "sheet": self._sheet_state(),
             "waiting": self.lesson_wait[0] if self.lesson_wait else None,
             "saved": [{"name": n, "steps": [lessons.describe(s) for s in v["steps"]], "apps": lessons.apps(v["steps"])}
                       for n, v in self.lessons.items()],
@@ -209,11 +213,7 @@ class Lessons:
         self._ask_lesson(name, steps, mode, app)
 
     def _ask_lesson(self, name: str, steps: list[dict], mode: str, app: str | None) -> None:
-        ident = f"lesson-{time.time_ns()}"
-
-        def answered(data: bytes) -> None:
-            if data != core.frame_answer(ident, True):
-                return
+        def approved() -> None:
             with self.lock:
                 saved = self.lessons.get(name)
                 if saved is None or saved["steps"] != steps:
@@ -223,8 +223,17 @@ class Lessons:
             self._start_lesson(name, steps, 0, mode, app)
 
         listed = "; ".join(f"{i}. {lessons.describe(s)}" for i, s in enumerate(steps, 1))
-        summary = tr("Repetir “{name}” sem perguntar de novo: {steps}. Pagamentos e senhas eu sempre pergunto.",
-                     name=name, steps=listed)
+        self._ask_whole(tr("Repetir “{name}” sem perguntar de novo: {steps}. Pagamentos e senhas eu sempre pergunto.",
+                           name=name, steps=listed), name, approved)
+
+    def _ask_whole(self, summary: str, name: str, approved) -> None:
+        """One question in the window for everything that follows; `approved` runs on a yes."""
+        ident = f"lesson-{time.time_ns()}"
+
+        def answered(data: bytes) -> None:
+            if data == core.frame_answer(ident, True):
+                approved()
+
         with self.lock:
             self.asks[ident] = {"id": ident, "summary": summary, "say": tr("Repetir “{name}”?", name=name), "deadline": time.time() + 120}
             self.ask_writers[ident] = answered
@@ -247,18 +256,12 @@ class Lessons:
         try:
             part = next((p for at, p in lessons.parts(steps) if at == start), [])
             if part:
-                LESSON_RUN.parent.mkdir(parents=True, exist_ok=True)
-                LESSON_RUN.write_text(json.dumps({"name": name, "steps": part}, ensure_ascii=False), encoding="utf-8")
-                before = len(self.runs)
-                self.lesson_steps = steps
                 try:
-                    self.start_run(text, mode, app, from_live=True, lesson=str(LESSON_RUN))
+                    run = self._play(name, text, part, mode, app)
                 except core.RequestError as e:
                     self._note(text, tr("A rotina “{name}” não começou: {e}", name=name, e=e))
                     return
-                while self.running():
-                    time.sleep(0.2)
-                if len(self.runs) <= before or self.runs[-1].status != "done":
+                if run is None or run.status != "done":
                     return  # its own line in the history says why
             end = start + len(part)
             if end < len(steps):  # a password field: the user's turn
@@ -266,7 +269,132 @@ class Lessons:
                 self._note(text, tr("Agora é com você: digite a senha e diga “continua”."))
                 self.bubble.state("waiting", tr("Esperando você"))
         finally:
-            self.lesson_steps = None
             self.routine_running = False
-            LESSON_RUN.unlink(missing_ok=True)  # it can hold what the user typed
             self.bump()
+
+    def _play(self, name: str, text: str, part: list[dict], mode: str, app: str | None):
+        """Repeat these steps now and wait for the end: the run, or None."""
+        LESSON_RUN.parent.mkdir(parents=True, exist_ok=True)
+        LESSON_RUN.write_text(json.dumps({"name": name, "steps": part}, ensure_ascii=False), encoding="utf-8")
+        before = len(self.runs)
+        self.lesson_steps = part
+        try:
+            self.start_run(text, mode, app, from_live=True, lesson=str(LESSON_RUN))
+            while self.running():
+                time.sleep(0.2)
+        finally:
+            self.lesson_steps = None
+            LESSON_RUN.unlink(missing_ok=True)  # it can hold what the user typed
+        return self.runs[-1] if len(self.runs) > before else None
+
+    # ------------------------------------------------------------ once per line of a spreadsheet
+
+    def _sheet_state(self) -> dict | None:
+        s = self.sheet
+        if s is None:
+            return None
+        done = s["results"]
+        return {"id": s["id"], "name": s["name"], "file": s["file"], "headers": s["headers"], "sample": s["rows"][0],
+                "total": len(s["rows"]), "columns": s["columns"], "running": s["running"],
+                "ok": sum(r[0] == "ok" for r in done), "failed": sum(r[0] == "failed" for r in done),
+                "tried": len(done)}
+
+    def sheet_load(self, name: str, file: str, data: bytes) -> None:
+        if name not in self.lessons:
+            raise core.RequestError(tr("Não achei a rotina “{name}”.", name=name))
+        steps = self.lessons[name]["steps"]
+        if self.sheet is not None and self.sheet["running"]:
+            raise core.RequestError(tr("Espere a planilha atual terminar, ou pare com Esc duas vezes."))
+        if any(s["action"] == lessons.YOURS for s in steps):
+            raise core.RequestError(tr("Essa rotina tem uma senha no meio. Entre no sistema antes e ensine só o que se "
+                                      "repete em cada linha."))
+        try:
+            headers, rows = sheet.read(file, data)
+        except sheet.SheetError as e:
+            raise core.RequestError(str(e)) from None
+        columns = sheet.match(steps, headers)
+        if not columns:
+            raise core.RequestError(tr("Essa rotina não escreve em nenhum campo: não há onde pôr a planilha."))
+        self.sheet = {"id": str(time.time_ns()), "name": name, "file": file[:120], "headers": headers, "rows": rows,
+                      "columns": columns, "steps": steps, "results": [], "running": False}
+        self.bump()
+
+    def sheet_close(self) -> None:
+        if self.sheet is not None and self.sheet["running"]:
+            raise core.RequestError(tr("Espere a planilha atual terminar, ou pare com Esc duas vezes."))
+        self.sheet = None
+        self.bump()
+
+    def sheet_run(self, ident: str, picked: dict, mode: str, app: str | None) -> None:
+        """Run the routine for each line not tried yet, after one yes for all of them."""
+        s = self.sheet
+        if s is None or s["id"] != ident or self.lessons.get(s["name"], {}).get("steps") != s["steps"]:
+            raise core.RequestError(tr("Essa rotina mudou: escolha a planilha de novo."))
+        if mode not in ("drive", "background"):
+            raise core.RequestError(tr("Escolha Tela toda ou No app para rodar a planilha."))
+        if mode == "drive" and not self.drive_consent:
+            raise core.ConsentNeeded(tr("Permita o modo Tela toda primeiro."))
+        if mode == "background" and not app:
+            raise core.RequestError(tr("No modo No app, escolha o app em que o FreeDive pode agir."))
+        if mode == "background" and len(lessons.apps(s["steps"])) > 1:
+            raise core.RequestError(tr("Essa rotina usa mais de um app: rode no modo Tela toda."))
+        fields = {c["step"] for c in s["columns"]}
+        columns = {int(k): v for k, v in picked.items() if str(k).isdigit() and int(k) in fields
+                   and type(v) is int and 0 <= v < len(s["headers"])}
+        if not columns:
+            raise core.RequestError(tr("Escolha pelo menos uma coluna."))
+        left = len(s["rows"]) - len(s["results"])
+        if not left:
+            raise core.RequestError(tr("Todas as linhas já foram tentadas."))
+
+        def approved() -> None:
+            with self.lock:
+                if self.sheet is not s or self.running() or self.routine_running:
+                    raise core.RequestError(tr("Espere o pedido atual terminar, ou pare com Esc duas vezes."))
+                self.routine_running = s["running"] = True
+                for c in s["columns"]:
+                    c["column"] = columns.get(c["step"], -1)
+            threading.Thread(target=self._sheet_work, args=(s, columns, mode, app), daemon=True, name="sheet").start()
+
+        first = sheet.filled(s["steps"], columns, s["rows"][len(s["results"])])
+        listed = "; ".join(f"{i}. {lessons.describe(x)}" for i, x in enumerate(first, 1))
+        self._ask_whole(tr("Rodar “{name}” para {n} linhas de {file}. A primeira fica assim: {steps}. Pagamentos e "
+                           "senhas eu sempre pergunto.",
+                           name=s["name"], n=left, file=s["file"], steps=listed), s["name"], approved)
+
+    def _sheet_work(self, s: dict, columns: dict[int, int], mode: str, app: str | None) -> None:
+        name, rows, results, in_a_row, why = s["name"], s["rows"], s["results"], 0, ""
+        try:
+            while len(results) < len(rows):
+                i = len(results)
+                text = tr("{name}: linha {i} de {n}", name=name, i=i + 1, n=len(rows))
+                try:
+                    run = self._play(name, text, sheet.filled(s["steps"], columns, rows[i]), mode, app)
+                except core.RequestError as e:
+                    why = str(e)
+                    break  # nothing of this line was done
+                if run is not None and run.status == "done":
+                    results.append(("ok", ""))
+                    in_a_row = 0
+                else:
+                    results.append(("failed", (run.detail or run.title) if run else tr("não começou")))
+                    in_a_row += 1
+                self.bump()
+                if run is None or run.status == "stopped":
+                    why = tr("Parado")
+                    break
+                if in_a_row >= MAX_ROW_FAILURES:
+                    why = tr("{n} linhas seguidas não terminaram", n=in_a_row)
+                    break
+        finally:
+            s["running"] = self.routine_running = False
+        ok = sum(r[0] == "ok" for r in results)
+        self._note(tr("planilha {file}", file=s["file"]),
+                   tr("{ok} de {n} linhas feitas em “{name}”. Sem terminar: {bad}.", ok=ok, n=len(rows), name=name,
+                      bad=len(results) - ok) + (f" {why}." if why else ""))
+
+    def sheet_report(self) -> bytes:
+        s = self.sheet
+        if s is None:
+            raise core.RequestError(tr("Não há planilha aberta."))
+        return sheet.report(s["headers"], s["rows"], list(s["results"]))
