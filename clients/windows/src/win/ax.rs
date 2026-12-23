@@ -19,14 +19,15 @@ use freedive_client_core::backend::{Accessibility, AxAction};
 use freedive_client_core::privacy::{AxNode, TargetBinding};
 use freedive_client_core::protocol::AxElement;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
-    IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
-    IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Subtree, UIA_AutomationIdPropertyId,
-    UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId, UIA_HelpTextPropertyId,
-    UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId,
-    UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId,
-    UIA_ValuePatternId,
+    CUIAutomation, ExpandCollapseState_Expanded, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement,
+    IUIAutomationExpandCollapsePattern, IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern,
+    IUIAutomationSelectionItemPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Subtree,
+    UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
+    UIA_ExpandCollapsePatternId, UIA_HelpTextPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
+    UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId, UIA_ListItemControlTypeId, UIA_NamePropertyId,
+    UIA_PROPERTY_ID, UIA_ProcessIdPropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId,
 };
 use windows::core::BSTR;
 
@@ -57,6 +58,16 @@ fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
 /// How long the first read of a browser window waits for its page: 6 x 150 ms.
 const PAGE_TRIES: u32 = 6;
 const PAGE_WAIT: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// How long an opened list has to show its options, and a picked option to
+/// become the box's value: 10 x 60 ms.
+const LIST_TRIES: u32 = 10;
+const LIST_WAIT: std::time::Duration = std::time::Duration::from_millis(60);
+/// How long a combo box has to show typed text: 4 x 60 ms.
+const TEXT_TRIES: u32 = 4;
+
+/// UIA_E_INVALIDOPERATION: the control refused, and did nothing.
+const INVALID_OPERATION: i32 = 0x8013_1509_u32 as i32;
 
 pub struct WinAx {
     uia: IUIAutomation,
@@ -174,6 +185,78 @@ impl WinAx {
     }
 }
 
+/// The current text of a combo box.
+fn value_of(e: &IUIAutomationElement) -> Option<String> {
+    // SAFETY: a read on a live element; a failure means it has no value.
+    unsafe {
+        e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
+            .and_then(|p| p.CurrentValue())
+            .ok()
+            .map(|v| v.to_string())
+    }
+}
+
+impl WinAx {
+    /// Text for a combo box whose value did not take it. A page's `<select>`
+    /// answers SetValue with success and changes nothing (Edge, Chrome): its
+    /// list is opened, the option with exactly that name selected, and the
+    /// list closed again. The pointer is not used.
+    fn pick_option(&self, combo: &IUIAutomationElement, wanted: &str) -> Result<(), String> {
+        // SAFETY: pattern calls on a live element of the bound target.
+        unsafe {
+            let list = combo
+                .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
+                .map_err(|_| "act_refused: the box did not take the text")?;
+            if list.CurrentExpandCollapseState() != Ok(ExpandCollapseState_Expanded) {
+                list.Expand().map_err(|_| "act_refused: the list did not open")?;
+            }
+            let is_option = self
+                .uia
+                .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_ListItemControlTypeId.0))
+                .map_err(err("condition"))?;
+            let mut options = Vec::new();
+            for _ in 0..LIST_TRIES {
+                if let Ok(found) = combo.FindAll(TreeScope_Subtree, &is_option) {
+                    options = (0..found.Length().unwrap_or(0))
+                        .filter_map(|i| found.GetElement(i).ok())
+                        .collect();
+                }
+                if !options.is_empty() {
+                    break;
+                }
+                std::thread::sleep(LIST_WAIT);
+            }
+            let names: Vec<String> = options
+                .iter()
+                .map(|o| o.CurrentName().map(|n| n.to_string()).unwrap_or_default())
+                .collect();
+            let picked = match uia::option_index(names.iter().map(String::as_str), wanted) {
+                Some(i) => options[i]
+                    .GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
+                    .and_then(|p| p.Select())
+                    .map_err(|_| "act_refused: the option could not be selected".to_string()),
+                None => Err("not_an_option: the list has no option with exactly that name".to_string()),
+            };
+            let mut taken = picked.is_err();
+            for _ in 0..LIST_TRIES {
+                if taken || value_of(combo).is_some_and(|v| uia::option_index([v.as_str()], wanted).is_some()) {
+                    taken = true;
+                    break;
+                }
+                std::thread::sleep(LIST_WAIT);
+            }
+            // Some lists close themselves on a pick; closing twice is refused, which is fine.
+            let _ = list.Collapse();
+            picked?;
+            if taken {
+                Ok(())
+            } else {
+                Err("act_refused: the option did not stay selected".into())
+            }
+        }
+    }
+}
+
 fn map_rects(e: &mut UiaElement, region: [f64; 4], frame: [u32; 2]) {
     let r = e.rect;
     e.rect = uia::frame_rect([r[0] as f64, r[1] as f64, r[2] as f64, r[3] as f64], region, frame);
@@ -264,6 +347,7 @@ impl Accessibility for WinAx {
             None
         };
         let act = uia::plan_act(&e, action, current.as_deref())?;
+        let combo = e.control_type == uia::control::COMBO_BOX;
         // SAFETY: pattern calls on a live element of the bound target.
         unsafe {
             match &act {
@@ -278,7 +362,14 @@ impl Accessibility for WinAx {
                     .and_then(|p| p.Select()),
                 UiaAct::Expand => live
                     .GetCurrentPatternAs::<IUIAutomationExpandCollapsePattern>(UIA_ExpandCollapsePatternId)
-                    .and_then(|p| p.Expand()),
+                    .and_then(|p| {
+                        // Like a click: an open list closes. Expanding it again is refused.
+                        if p.CurrentExpandCollapseState() == Ok(ExpandCollapseState_Expanded) {
+                            p.Collapse()
+                        } else {
+                            p.Expand()
+                        }
+                    }),
                 UiaAct::DefaultAction => live
                     .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(UIA_LegacyIAccessiblePatternId)
                     .and_then(|p| p.DoDefaultAction()),
@@ -288,7 +379,40 @@ impl Accessibility for WinAx {
                     .and_then(|p| p.SetValue(&BSTR::from(v.as_str()))),
             }
         }
-        .map_err(err("act"))?;
+        .map_err(|e| {
+            if e.code().0 == INVALID_OPERATION {
+                "act_refused: the element refused the action".into()
+            } else {
+                err("act")(e)
+            }
+        })
+        .or_else(|e: String| {
+            if combo && matches!(act, UiaAct::SetValue(_)) {
+                Ok(())
+            } else {
+                Err(e)
+            }
+        })?;
+        // A combo box says it took the text even when it did not: read it back,
+        // giving the app a moment. Any change means it took the text (some
+        // reformat it); only a value that stays put sends us to its list.
+        if let UiaAct::SetValue(v) = &act
+            && combo
+        {
+            let same = |now: &str| uia::option_index([now], v).is_some();
+            let mut took = false;
+            for i in 0..=TEXT_TRIES {
+                let now = value_of(&live);
+                took = now != current || now.as_deref().is_some_and(same);
+                if took || i == TEXT_TRIES {
+                    break;
+                }
+                std::thread::sleep(LIST_WAIT);
+            }
+            if !took {
+                self.pick_option(&live, v)?;
+            }
+        }
         Ok(act.via())
     }
 }

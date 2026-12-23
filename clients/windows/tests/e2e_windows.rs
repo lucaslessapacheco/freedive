@@ -422,3 +422,80 @@ fn drive_holds_are_tracked_released_and_kept_on_the_target() {
     );
     assert!(b.input.held().is_empty(), "nothing went down");
 }
+
+/// A page's `<select>` in Edge: SetValue answers success and changes nothing,
+/// so the option is picked from its list; a list already open closes on a
+/// press instead of refusing it; plain text says it has no press action.
+#[test]
+fn a_page_list_takes_an_option_by_name_without_the_pointer() {
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+    let dir = std::env::temp_dir().join(format!("freedive-select-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let page = dir.join("list.html");
+    std::fs::write(
+        &page,
+        "<!doctype html><meta charset=utf-8><title>List</title><p>Plain words</p>\
+         <label>Day <select><option>Monday<option>Tuesday<option>Thursday</select></label>",
+    )
+    .unwrap();
+    let child = Command::new(edge)
+        .arg(format!("--user-data-dir={}", dir.join("profile").display()))
+        .args(["--no-first-run", "--window-size=700,500"])
+        .arg(format!(
+            "--app=file:///{}",
+            page.display().to_string().replace('\\', "/")
+        ))
+        .spawn()
+        .unwrap();
+    let app = Proc(child);
+    let pid = app.0.id();
+    let target = TargetBinding {
+        pid,
+        start_time: win::probe::start_time(pid).unwrap(),
+    };
+    let mut ax = win::ax::WinAx::new().unwrap();
+    let region = [0.0, 0.0, 4000.0, 4000.0];
+    let frame = [4000, 4000];
+    let find = |ax: &mut win::ax::WinAx, role: &str, name: &str| -> AxElement {
+        let until = Instant::now() + Duration::from_secs(20);
+        loop {
+            let tree = ax.tree(target, region, frame).unwrap_or_default();
+            let (found, _) = privacy::element_table(&tree, target, frame);
+            let named = |e: &AxElement| [&e.title, &e.label].into_iter().flatten().any(|t| t.contains(name));
+            if let Some(e) = found.iter().find(|e| e.role == role && named(e)) {
+                return e.clone();
+            }
+            assert!(Instant::now() < until, "no {role} {name:?} in {found:?}");
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    };
+    let pick = |t: &str| AxAction::Insert(t.into());
+
+    let list = find(&mut ax, "combobox", "Day");
+    assert_eq!(list.value.as_deref(), Some("Monday"));
+    assert_eq!(ax.act(target, &list, &pick("thursday")), Ok("ax-value"));
+    let list = find(&mut ax, "combobox", "Day");
+    assert_eq!(list.value.as_deref(), Some("Thursday"));
+
+    let refused = ax.act(target, &list, &pick("Sunday")).unwrap_err();
+    assert!(refused.starts_with("not_an_option"), "{refused}");
+    let list = find(&mut ax, "combobox", "Day");
+    assert_eq!(list.value.as_deref(), Some("Thursday"), "nothing else was picked");
+
+    for _ in 0..2 {
+        // Opens, then closes.
+        let list = find(&mut ax, "combobox", "Day");
+        assert_eq!(ax.act(target, &list, &AxAction::Press), Ok("ax-press"));
+    }
+    let words = find(&mut ax, "text", "Plain words");
+    let refused = ax.act(target, &words, &AxAction::Press).unwrap_err();
+    assert!(refused.starts_with("no_press_action"), "{refused}");
+
+    drop(app);
+    std::thread::sleep(Duration::from_millis(500));
+    let _ = std::fs::remove_dir_all(&dir);
+}

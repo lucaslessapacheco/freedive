@@ -232,6 +232,22 @@ pub enum UiaAct {
     SetValue(String),
 }
 
+/// The option of a list that `wanted` names: the same text, whatever the case
+/// and the spaces around it, and only when a single option has it. Nothing
+/// looser: the safety check saw `wanted`, so nothing else may be picked.
+pub fn option_index<'a>(options: impl IntoIterator<Item = &'a str>, wanted: &str) -> Option<usize> {
+    let same = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let want = same(wanted);
+    if want.is_empty() {
+        return None;
+    }
+    let mut hits = options.into_iter().enumerate().filter(|(_, o)| same(o) == want);
+    match (hits.next(), hits.next()) {
+        (Some((i, _)), None) => Some(i),
+        _ => None,
+    }
+}
+
 impl UiaAct {
     /// `observed.via` for the result.
     pub fn via(&self) -> &'static str {
@@ -262,7 +278,8 @@ pub fn plan_act(e: &UiaElement, action: &AxAction, current: Option<&str>) -> Res
         AxAction::Press if field => UiaAct::Focus,
         // Only when no modern pattern is there: one action, chosen here, never a try-and-fall-through.
         AxAction::Press if p.default_action => UiaAct::DefaultAction,
-        AxAction::Press => return Err("bad_command: element has no press action".into()),
+        // Its own code: the planner is told to click or hover there instead.
+        AxAction::Press => return Err("no_press_action: element has no press action".into()),
         // The field's whole text becomes `text`, as the Windows planner is
         // told (to add to it: focus, press end, type). Its value was still
         // read, so a field that cannot be read is not written blind.
@@ -461,7 +478,21 @@ mod tests {
             control_type: control::TEXT,
             ..Default::default()
         };
-        assert!(plan_act(&text, &AxAction::Press, None).is_err());
+        let refused = plan_act(&text, &AxAction::Press, None).unwrap_err();
+        assert!(
+            refused.starts_with("no_press_action:"),
+            "the planner may try another way"
+        );
+    }
+
+    #[test]
+    fn a_list_option_is_picked_by_its_whole_name_only() {
+        let days = ["Segunda", "Ter\u{e7}a", " Quinta  feira "];
+        assert_eq!(option_index(days, "segunda"), Some(0));
+        assert_eq!(option_index(days, "Quinta feira"), Some(2));
+        assert_eq!(option_index(days, "Quinta"), None, "not a part of the name");
+        assert_eq!(option_index(["Sim", "sim"], "Sim"), None, "two options with it");
+        assert_eq!(option_index(["", "a"], " "), None);
     }
 
     #[test]

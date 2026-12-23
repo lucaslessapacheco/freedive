@@ -339,3 +339,40 @@ def test_copy_grammar():
     assert g.args == dict(x=640, y=400, w=320, h=200) and g.raw == "copy 640 400 320 200"
     # Only the app client lists it; the terminal runner cannot copy.
     assert "copy X Y W H" not in system_prompt(platform="macos")
+
+
+@pytest.mark.parametrize(
+    "error, told",
+    [
+        ("no_press_action: element has no press action", "coordinates"),
+        ("act_refused: the element refused the action", "another way"),
+        ("not_an_option: the list has no option with exactly that name", "word for word"),
+    ],
+)
+def test_a_control_that_refuses_is_feedback_not_the_end(monkeypatch, error, told):
+    # Benchmark, In app: "press" on a menu that is plain text, and on a list
+    # already open, ended the whole request on the first try.
+    as_brain_host(monkeypatch, "windows")
+    seen = []
+    planner(monkeypatch, [["press tab"], ["press down", 'done "ok"']], seen)
+
+    async def run():
+        async with client("background", platform="windows") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="change my account preferences")
+            first = (await until(ws, "computer.commands"))["cmds"][0]
+            await refuse(ws, first, error)
+            second = (await until(ws, "computer.commands"))["cmds"][0]
+            assert second["line"] == "press down"
+            assert told in seen[1][1]
+            await ack(ws, second)
+
+    asyncio.run(run())
+
+
+def test_on_the_whole_screen_only_a_missing_list_option_is_feedback():
+    assert recoverable("not_an_option: x", "drive")
+    for code in RECOVERY_HINTS:
+        if code != "not_an_option":
+            assert recoverable(code, "drive") is None
+    assert recoverable("not_an_option: x", "guide") is None

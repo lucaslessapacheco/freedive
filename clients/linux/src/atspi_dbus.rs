@@ -182,12 +182,12 @@ impl Source for DbusSource {
         let index = preferred
             .iter()
             .find_map(|p| names.get(*p).copied())
-            .ok_or("bad_command: the element has no press action (click, press, activate, toggle, jump or open)")?;
+            .ok_or("no_press_action: the element has no press action (click, press, activate, toggle, jump or open)")?;
         let ok: bool = self.call(&o.bus, &o.path, ACTION, "DoAction", &(index,))?;
         if ok {
             Ok(())
         } else {
-            Err("bad_command: the action was refused".into())
+            Err("act_refused: the action was refused".into())
         }
     }
 

@@ -311,7 +311,16 @@ RECOVERY_HINTS = {
     "task inside the shared app, or tell the user with say what you need them to share.",
     "element_disabled": "that element is disabled right now. Look at the screenshot for what must happen first.",
     "off_target_element": "that element is not in the app you are working in. Use the elements listed this turn.",
+    "no_press_action": "that element is plain text to the app, not a control. Use its coordinates instead: "
+    "click X Y, or move X Y if it opens on hover.",
+    "act_refused": "the app refused that action on the element. Look at the screenshot for its state, then try "
+    "another way: its coordinates, or focus #N and plain keys.",
+    "not_an_option": "the list has no option with exactly that text. click #N opens it so you can read the "
+    "options; then type #N with one of them, word for word.",
 }
+# A list without the option asked for: nothing changed, on the whole screen
+# too, and the planner only has to read the list. The rest stops there.
+DRIVE_RECOVERIES = {"not_an_option"}
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
 
@@ -325,9 +334,12 @@ def _cmd_serial(cmd_id) -> int:
 
 def recoverable(error, mode):
     """The planner hint for a client refusal it may recover from, else None."""
-    if not isinstance(error, str) or mode not in ("background", "dry-run"):
+    if not isinstance(error, str):
         return None
-    return RECOVERY_HINTS.get(error.split(":")[0].strip())
+    code = error.split(":")[0].strip()
+    if mode not in ("background", "dry-run") and not (mode == "drive" and code in DRIVE_RECOVERIES):
+        return None
+    return RECOVERY_HINTS.get(code)
 
 
 def client_to_session(at, frame):
