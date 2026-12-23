@@ -315,6 +315,12 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
    </div>
   </div>
 
+  <p class="label">Rotinas ensinadas</p>
+  <div class="group">
+   <div class="fld" id="r-new"><div class="line" style="gap:8px"><input id="r-name" class="grow" maxlength="40" placeholder="Ex.: fechamento do dia" aria-label="Nome da rotina"><button class="btn sec" id="r-teach" type="button">Ensinar</button></div><small>Faça a tarefa uma vez: o FreeDive olha os cliques e o que você escreve, e depois repete sozinho. Senhas não são lidas.</small></div>
+   <div class="fld"><ul id="r-list" style="list-style:none;margin:0;padding:0;display:grid;gap:8px"></ul></div>
+  </div>
+
   <p class="label">Preferências</p>
   <div class="group">
    <div class="fld"><label for="s-ui">Idioma do FreeDive</label><select id="s-ui"><option value="auto">Igual ao sistema</option><option value="pt-BR">Português</option><option value="en">English</option></select></div>
@@ -353,7 +359,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
 <div class="modal" id="ask-box" hidden>
  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="a-title">
   <h2 id="a-title">Posso fazer isto?</h2>
-  <p id="a-what" style="margin:0;font-size:15px;font-weight:600"></p>
+  <p id="a-what" style="margin:0;max-height:40vh;overflow:auto;font-size:15px;font-weight:600"></p>
   <p style="margin:0;font-size:12.5px;color:var(--muted)">A segurança do FreeDive pede a sua confirmação para enviar, apagar, pagar ou mexer com senhas. Sem resposta em <b id="a-left">60</b> s, ele não faz.</p>
   <div class="actions"><button class="btn sec" id="a-no" type="button">Não</button><button class="btn pri" id="a-yes" type="button">Sim, pode fazer</button></div>
  </div>
@@ -522,7 +528,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   clearInterval(askTimer);
   const tick = () => { const left = Math.max(0, Math.round(a.deadline - Date.now() / 1000)); $('a-left').textContent = left; if (!left) { $('ask-box').hidden = true; clearInterval(askTimer); } };
   tick(); askTimer = setInterval(tick, 500);
-  if (S.voice && S.voice.speak) say(L('Posso fazer isto? ') + a.summary);
+  if (S.voice && S.voice.speak) say(a.say || L('Posso fazer isto? ') + a.summary);
  };
  const answerAsk = approved => {
   const id = askShown; if (!id) return;
@@ -548,6 +554,35 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
  $('m-notes').addEventListener('click', e => { const b = e.target.closest('[data-forget]'); if (b) memory({action: 'delete', index: Number(b.dataset.forget)}); });
  $('m-clear').addEventListener('click', () => memory({action: 'clear'}));
 
+ // ---------------------------------------------------------------- taught routines
+ let lessonsShown = '';
+ function drawLessons() {
+  const t = S.lessons, now = JSON.stringify(t.saved);
+  $('r-new').hidden = !t.can;
+  if (now === lessonsShown) return;
+  lessonsShown = now;
+  $('r-list').innerHTML = t.saved.length
+   ? t.saved.map(r => `<li><div class="line" style="gap:8px"><span class="grow">${esc(r.name)}</span><button class="btn sec" type="button" data-rrun="${esc(r.name)}">${L('Rodar')}</button><button class="btn sec" type="button" data-rdel="${esc(r.name)}" aria-label="${L('Apagar')}">×</button></div><details><summary><small>${L`Passos: ${r.steps.length}`}</small></summary><ol style="margin:6px 0 0;padding-left:20px">${r.steps.map(x => `<li><small>${esc(x)}</small></li>`).join('')}</ol></details></li>`).join('')
+   : '<li><small>' + L('Nenhuma rotina ensinada ainda.') + '</small></li>';
+ }
+ function teachCard() {
+  const t = S.lessons.teaching;
+  if (!t) return '';
+  return `<article class="run"><div class="end"><b>${L`Olhando você fazer: ${esc(t.name)}`}</b></div><ol style="margin:6px 0;padding-left:20px;font-size:13px;color:var(--muted)" start="${t.n - t.steps.length + 1}">${t.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol><button class="btn pri" type="button" data-teachdone="1">${L('Pronto')}</button></article>`;
+ }
+ $('r-teach').addEventListener('click', async () => {
+  try { await api('lesson/teach', {name: $('r-name').value}); $('r-name').value = ''; closeSettings(); } catch (e) { toast(e.message); }
+ });
+ $('r-name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('r-teach').click(); } });
+ $('r-list').addEventListener('click', async e => {
+  const run = e.target.closest('[data-rrun]'), del = e.target.closest('[data-rdel]');
+  try {
+   if (run) { closeSettings(); await api('run', {text: L`roda a rotina ${run.dataset.rrun}`, mode, app: $('app').value || null}); }
+   if (del) await api('lesson/delete', {name: del.dataset.rdel});
+  } catch (x) { if (x.consent) askConsent(); else toast(x.message); }
+ });
+ $('feed').addEventListener('click', e => { if (e.target.closest('[data-teachdone]')) api('lesson/done', {}).catch(x => toast(x.message)); });
+
  let wasInstalling = false;
  const render = () => {
   if ((S.settings.theme || 'system') !== theme && !$('settings').classList.contains('open')) { theme = S.settings.theme || 'system'; applyTheme(); }
@@ -567,10 +602,11 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   $('empty').style.display = S.runs.length || notice || S.live.log.length ? 'none' : '';
   if (!S.runs.length) $('start').innerHTML = startHTML();
   [...feed.querySelectorAll('.run')].forEach(n => n.remove());
-  feed.insertAdjacentHTML('beforeend', runs + liveCard() + notice + updateCard());
+  feed.insertAdjacentHTML('beforeend', runs + teachCard() + liveCard() + notice + updateCard());
   renderLive();
   renderAsk();
   drawMemory();
+  drawLessons();
   if (atEnd || S.running) feed.scrollTop = feed.scrollHeight;
   const vs = S.voice;
   if (vs && vs.installing) showBanner(L`Baixando a voz local: <b>${Math.round(vs.progress * 100)}%</b>. Pode continuar usando o FreeDive.`);

@@ -52,6 +52,12 @@ pub struct Args {
     /// Full screen: send element tables of the window in front, so the brain
     /// can act on elements instead of pixels.
     pub foreground_elements: bool,
+    /// A lesson (JSON, protocol `Lesson`): `--text` is repeated from it.
+    pub lesson_file: Option<String>,
+    /// Watch the user do a task once: a `taught {step}` line for each thing
+    /// they click or type, until stdin closes or Esc twice. No brain, no
+    /// screenshot; the OS binary runs it (Windows).
+    pub teach: bool,
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args, String> {
@@ -68,6 +74,8 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         memory_file: None,
         live: None,
         foreground_elements: false,
+        lesson_file: None,
+        teach: false,
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -85,6 +93,8 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--memory-file" => a.memory_file = Some(value()?),
             "--foreground-elements" => a.foreground_elements = true,
             "--live" => a.live = Some(value()?),
+            "--lesson-file" => a.lesson_file = Some(value()?),
+            "--teach" => a.teach = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
@@ -104,6 +114,12 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     if (a.approve_unknown_focus || a.ask_confirm) && !matches!(a.mode, Mode::Drive | Mode::Background) {
         return Err("--approve-unknown-focus goes with --mode drive or background only".into());
     }
+    if a.lesson_file.is_some() && (a.text.is_none() || !matches!(a.mode, Mode::Drive | Mode::Background)) {
+        return Err("--lesson-file goes with --text and --mode drive or background".into());
+    }
+    if a.teach && (a.text.is_some() || a.live.is_some() || a.private.is_some()) {
+        return Err("--teach only watches: no --text, --live or --private".into());
+    }
     if a.live.is_some() && a.text.is_some() {
         return Err("--live takes requests by voice, not --text".into());
     }
@@ -122,7 +138,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide|drive] [--drive-consent] [--approve-unknown-focus] [--ask-confirm] [--memory-file PATH] [--live PROVIDER] [--private NAME] [--foreground-elements] [--seconds N]";
+pub const USAGE: &str = "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide|drive] [--drive-consent] [--approve-unknown-focus] [--ask-confirm] [--memory-file PATH] [--live PROVIDER] [--private NAME] [--foreground-elements] [--lesson-file PATH] [--teach] [--seconds N]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -287,7 +303,10 @@ pub fn run_with_output(
     let outcome = match &a.text {
         None => Ok(()), // a connection check
         Some(text) => {
-            c.send_text(text)?;
+            match &a.lesson_file {
+                Some(path) => c.send_lesson(text, &read_lesson(path)?)?,
+                None => c.send_text(text)?,
+            }
             let start = Instant::now();
             let answers = a.ask_confirm.then(stdin_frames);
             // stdin stays the app's even without questions: drawings go out only.
@@ -331,6 +350,11 @@ pub fn run_with_output(
     outcome
 }
 
+fn read_lesson(path: &str) -> Result<crate::protocol::brain::Lesson, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("lesson file: {e}"))?;
+    serde_json::from_str(&text).map_err(|e| format!("lesson file: {e}"))
+}
+
 /// What the app that started the client sends on stdin, one frame at a
 /// time: a kind byte, a big-endian u32 length, then the payload.
 #[derive(Debug, Clone, PartialEq)]
@@ -371,7 +395,7 @@ pub fn read_frame(r: &mut impl std::io::Read) -> Option<Input> {
 
 /// Frames from stdin on their own thread. The channel closes when stdin does
 /// (the app stopped Live mode, or quit).
-fn stdin_frames() -> std::sync::mpsc::Receiver<Input> {
+pub fn stdin_frames() -> std::sync::mpsc::Receiver<Input> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut stdin = std::io::stdin().lock();
@@ -399,7 +423,7 @@ fn relay_asks<T: Transport>(c: &mut Client<T>, output: &mut impl FnMut(String)) 
 }
 
 /// One JSON line per live event, for the app that reads stdout.
-fn live_line(kind: &str, data: &impl serde::Serialize) -> String {
+pub fn live_line(kind: &str, data: &impl serde::Serialize) -> String {
     format!("{kind} {}", serde_json::to_string(data).unwrap_or_default())
 }
 

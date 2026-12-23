@@ -18,7 +18,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::hooks::{self, Pumped};
+use crate::teach::{Button, Raw};
 
+type RawSink = Mutex<Option<Sender<(Raw, f64)>>>;
+/// `--teach` only: where and which key, that the session never needs.
+static RAW: OnceLock<RawSink> = OnceLock::new();
 static SINK: OnceLock<Mutex<Option<Sender<UserEvent>>>> = OnceLock::new();
 /// Set when GetMessageW fails on the hook thread (the hooks are gone).
 static LOST: AtomicBool = AtomicBool::new(false);
@@ -37,11 +41,25 @@ fn forward(e: Option<UserEvent>) {
     }
 }
 
+fn forward_raw(raw: impl FnOnce() -> Option<Raw>) {
+    if let Some(sink) = RAW.get()
+        && let Ok(guard) = sink.lock()
+        && let Some(tx) = guard.as_ref()
+        && let Some(r) = raw()
+    {
+        let _ = tx.send((r, now()));
+    }
+}
+
 unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         // SAFETY: for HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
         let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
         forward(hooks::keyboard(wparam.0 as u32, k.vkCode, k.dwExtraInfo, now()));
+        forward_raw(|| {
+            let down = matches!(wparam.0 as u32, hooks::WM_KEYDOWN | hooks::WM_SYSKEYDOWN);
+            Some(Raw::Key { vk: k.vkCode, down })
+        });
     }
     // SAFETY: always pass the event on; the monitor never swallows input.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
@@ -52,6 +70,28 @@ unsafe extern "system" fn mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LR
         // SAFETY: for HC_ACTION, lparam points to an MSLLHOOKSTRUCT.
         let m = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
         forward(hooks::mouse(wparam.0 as u32, m.dwExtraInfo, now()));
+        forward_raw(|| {
+            let (x, y) = (m.pt.x, m.pt.y);
+            Some(match wparam.0 as u32 {
+                hooks::WM_LBUTTONDOWN => Raw::Down {
+                    button: Button::Left,
+                    x,
+                    y,
+                },
+                hooks::WM_RBUTTONDOWN => Raw::Down {
+                    button: Button::Right,
+                    x,
+                    y,
+                },
+                // The high word is the signed wheel delta.
+                hooks::WM_MOUSEWHEEL => Raw::Wheel {
+                    delta: (m.mouseData >> 16) as i16 as i32,
+                    x,
+                    y,
+                },
+                _ => return None,
+            })
+        });
     }
     // SAFETY: as above.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
@@ -60,6 +100,20 @@ unsafe extern "system" fn mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LR
 pub struct Monitor {
     rx: Receiver<UserEvent>,
     thread: u32,
+}
+
+/// The raw events from now on (`--teach`), with the monitor's clock.
+pub fn raw_events() -> Result<Receiver<(Raw, f64)>, String> {
+    let (tx, rx) = channel();
+    *RAW.get_or_init(|| Mutex::new(None))
+        .lock()
+        .map_err(|_| "monitor: poisoned")? = Some(tx);
+    Ok(rx)
+}
+
+/// The monitor's clock, for the times between events.
+pub fn clock() -> f64 {
+    now()
 }
 
 impl Monitor {

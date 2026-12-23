@@ -129,6 +129,11 @@ fn open_windows() -> Vec<(isize, String)> {
 
 impl Launcher for WinLauncher {
     fn open(&mut self, target: &str) -> Result<String, String> {
+        if let Some(h) = launch::window_of(&open_windows(), target)
+            && bring_forward(h)
+        {
+            return Ok(format!("app {target} (already open, brought forward)"));
+        }
         let apps = self.apps.get_or_insert_with(start_apps);
         match launch::resolve(apps, target).map_err(|e| format!("bad_command: {e}"))? {
             Target::Link(url) => shell_open(&url, None).map(|_| "link".into()),

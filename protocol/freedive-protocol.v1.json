@@ -172,9 +172,34 @@
       "properties": {
         "text": {"type": "string"},
         "routine_only": {"type": "boolean", "description": "Explicit Run button. Reject if the named routine is absent. Never treat the name as a new planner prompt."},
-        "replay": {"type": "boolean", "description": "true: a History replay. The title may be model text, so the task starts with origin model and is never remembered. Absent or false: typed by the user."}
+        "replay": {"type": "boolean", "description": "true: a History replay. The title may be model text, so the task starts with origin model and is never remembered. Absent or false: typed by the user."},
+        "lesson": {"$ref": "#/$defs/Lesson"}
       },
       "examples": [{"text": "show me a dry run"}, {"text": "show me a dry run", "replay": true}, {"text": "run weekly report", "routine_only": true}]
+    },
+    "Lesson": {
+      "description": "A task the user showed once (freedive-windows --teach). The brain repeats it on the live screen by role and name, through the safety gate, and asks the planner only for a step whose control is not there. Drive and background only.",
+      "type": "object", "required": ["name", "steps"], "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "maxLength": 200},
+        "steps": {"type": "array", "minItems": 1, "maxItems": 80, "items": {"$ref": "#/$defs/LessonStep"}}
+      }
+    },
+    "LessonStep": {
+      "description": "One thing the user did. app is the window's program, at the control's centre as a share of the screen, value the whole text of a field (never a password's) or, for key, the keys. unclear: a click on something without a name.",
+      "type": "object", "required": ["action"], "additionalProperties": false,
+      "properties": {
+        "action": {"enum": ["press", "double", "right", "type", "key", "scroll", "unclear"]},
+        "app": {"type": "string", "maxLength": 200},
+        "window": {"type": "string", "maxLength": 200},
+        "role": {"type": "string", "maxLength": 64},
+        "title": {"type": "string", "maxLength": 200},
+        "label": {"type": "string", "maxLength": 200},
+        "id": {"type": "string", "maxLength": 200},
+        "value": {"type": "string", "maxLength": 2000},
+        "at": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 1}},
+        "ticks": {"type": "integer", "minimum": -100, "maximum": 100}
+      }
     },
     "RoutineStep": {
       "description": "Resolve a role and label in the live table. A type step uses a one-based word in the original request, never an arbitrary command or a field value. A plan step hands off to the normal planner.",

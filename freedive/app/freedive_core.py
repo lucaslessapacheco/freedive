@@ -971,6 +971,12 @@ def friendly(err: str) -> str:
     if "timed out before the task ended" in e:
         return tr("Demorou demais e foi interrompido. Tente um pedido menor ou aumente o tempo "
                  "nas configurações.")
+    if m := re.search(r"lesson_lost: step (\d+) of (\d+)", e):
+        return tr("Parei no passo {n} de {total}: a tela está diferente de quando você ensinou. Nada depois dele foi "
+                 "feito.",
+                 n=m.group(1), total=m.group(2))
+    if "lesson_app" in e:
+        return tr("Não consegui abrir o app dessa rotina. Abra-o e peça de novo.")
     if "no_target_app" in e:
         return tr("Em segundo plano, escolha o app em que o FreeDive pode agir.")
     return err
@@ -1184,6 +1190,8 @@ def steps_from_events(events: list[dict]) -> list[tuple[str, str]]:
             now = "Claude" if "claude" in str(e.get("now", "")) else "ChatGPT"
             was = "Claude" if "claude" in str(e.get("was", "")) else "ChatGPT"
             out.append(("act", tr("O limite do {was} acabou: continuei pelo {now}", was=was, now=now)))
+        elif e.get("type") == "lesson_repair":
+            out.append(("look", tr("Passo {n}: a tela mudou, a IA procura o lugar certo", n=e.get("n", "?"))))
         elif e.get("type") == "shield" and isinstance(e.get("covered"), dict):
             what = {"cpf": "CPF", "cnpj": "CNPJ", "card": tr("cartão"), "cvv": tr("código de segurança"), "balance": tr("saldo")}
             names = ", ".join(what.get(k, k) for k in e["covered"])

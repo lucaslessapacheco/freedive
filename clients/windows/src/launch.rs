@@ -66,8 +66,9 @@ pub fn known_folder(name: &str) -> Option<Folder> {
 }
 
 /// The Start menu app a name means: the exact name, else one that starts
-/// with it, else one that has all its words; the shortest name in the first
-/// tier that has any (`Word` before `Word Mobile`). `.exe` is ignored.
+/// with it, else one that has all its words, else one whose AppID names that
+/// program (`msedge`, a lesson's app); the shortest name in the first tier
+/// that has any (`Word` before `Word Mobile`). `.exe` is ignored.
 pub fn find_app<'a>(apps: &'a [StartApp], name: &str) -> Option<&'a StartApp> {
     let q = normalize(name.trim().trim_end_matches(".exe").trim_end_matches(".EXE"));
     if q.is_empty() {
@@ -86,7 +87,26 @@ pub fn find_app<'a>(apps: &'a [StartApp], name: &str) -> Option<&'a StartApp> {
             return best;
         }
     }
-    None
+    let program = |id: &str| {
+        normalize(id)
+            .split(' ')
+            .any(|w| w == q || w.strip_prefix("windows") == Some(&q))
+    };
+    apps.iter()
+        .filter(|a| q.len() >= 3 && program(&a.app_id))
+        .min_by_key(|a| a.name.chars().count())
+}
+
+/// The topmost open window of the program called exactly that (`msedge` for
+/// msedge.exe). A lesson names its apps so: the window is brought forward
+/// even when the Start menu does not list the program.
+pub fn window_of(windows: &[(isize, String)], name: &str) -> Option<isize> {
+    let stem = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
+    let q = stem(name);
+    windows
+        .iter()
+        .find(|(_, exe)| !q.is_empty() && !NOT_AN_APP.contains(&q.as_str()) && stem(exe) == q)
+        .map(|(h, _)| *h)
 }
 
 /// What `open "name"` opens, or why it cannot.
@@ -184,6 +204,28 @@ mod tests {
         assert_eq!(find_app(&a, "chrome.exe").unwrap().name, "Google Chrome");
         assert!(find_app(&a, "Photoshop").is_none());
         assert!(find_app(&a, "  ").is_none());
+    }
+
+    #[test]
+    fn a_program_is_found_by_its_window_or_its_app_id() {
+        let mut a = apps();
+        a.push(StartApp {
+            name: "Microsoft Edge".into(),
+            app_id: "MSEdge".into(),
+        });
+        assert_eq!(find_app(&a, "msedge").unwrap().name, "Microsoft Edge");
+        assert_eq!(find_app(&a, "winword").unwrap().name, "Word");
+        assert_eq!(find_app(&a, "notepad").unwrap().name, "Bloco de Notas");
+        assert!(find_app(&a, "erp").is_none());
+        let open = [
+            (1, "explorer.exe".to_string()),
+            (2, "ERP.exe".into()),
+            (3, "erp.exe".into()),
+        ];
+        assert_eq!(window_of(&open, "erp"), Some(2), "the topmost one");
+        assert_eq!(window_of(&open, "er"), None, "never part of a name");
+        assert_eq!(window_of(&open, "explorer"), None);
+        assert_eq!(window_of(&open, ""), None);
     }
 
     #[test]

@@ -33,6 +33,7 @@ from ..decide import Question, get_decider
 from ..providers import get_provider
 from ..redact import error_text, redact
 from ..tasks import TaskStore
+from ..tasks.lessons import Lesson
 from ..tasks.routines import Recording
 from .. import shield
 from ..elements import TEXT_KEYS, ElementStore
@@ -88,7 +89,7 @@ def fallback_planner(main_spec: str, cfg):
         log(f"fallback planner skipped: {type(exc).__name__}")
         return None
 
-from . import routines  # noqa: E402
+from . import lessons, routines  # noqa: E402
 
 HEADER = struct.Struct(">BdI")
 ACTION_TIMES_KEPT = 200
@@ -675,7 +676,12 @@ class Session:
                     raise ValueError("unknown routine")
                 # Typed by the user, unless it is a History replay: a replayed
                 # title may be model text, so it never becomes a user task.
-                await self.start(d["text"], user=not replay)
+                lesson = None
+                if "lesson" in d:
+                    if replay or required:
+                        raise ValueError("a lesson is not a routine or a replay")
+                    lesson = Lesson.read(d["lesson"])
+                await self.start(d["text"], user=not replay, lesson=lesson)
             case "client.state":
                 held = d.get("held", [])
                 if not isinstance(held, list) or not all(isinstance(k, str) for k in held):
@@ -941,7 +947,7 @@ class Session:
             envs = self.cfg.key_envs.get(vendor) or [vendor.upper() + "_API_KEY"]
             raise MissingKey(vendor, envs[0])
 
-    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False):
+    async def start(self, text, mode=None, provider=None, decider=None, key=None, user=False, lesson=None):
         """user=True only for tasks the user started in the app (typed, spoken,
         re-activated user task): their origin is "user" and the app may
         remember them. Live delegation, MCP clients and model-added tasks are not."""
@@ -949,8 +955,10 @@ class Session:
         if not text.strip():
             raise ValueError("empty task")
         self.validate_mode(mode or self.mode)
+        if lesson is not None and (mode or self.mode) not in ("drive", "background"):
+            raise ValueError("a lesson runs in an acting mode")
         routine = None
-        if user and key is None and provider is None:
+        if user and key is None and provider is None and lesson is None:
             routine = routines.match(self.routines, text)
             if routine and (
                 not self.private_capture or routine.target != self.target_app or (mode or self.mode) == "guide"
@@ -959,7 +967,7 @@ class Session:
         # Instant commands ("scroll down", "next tab", ...) run without a model.
         # A task re-activated from the list or sent to a named provider is
         # always planned by the model.
-        if routine is None and key is None and provider is None:
+        if routine is None and lesson is None and key is None and provider is None:
             # Browser shortcuts need the app input goes to: the target, else
             # the app the client reports in front (None when it does not say).
             front = self.state.get("frontmost_app")
@@ -969,15 +977,16 @@ class Session:
             )
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
-        self.require_key(provider or self.cfg.provider)
+        if lesson is None:  # a lesson needs the model only when the screen changed
+            self.require_key(provider or self.cfg.provider)
         # A scripted planner (fake:demo and friends) replays fixed clicks and
         # keys without looking at the screen: never let them reach a real app.
-        if scripted(provider or self.cfg.provider) and not self.scripted_ok(mode or self.mode):
+        if lesson is None and scripted(provider or self.cfg.provider) and not self.scripted_ok(mode or self.mode):
             raise DryRunOnly()
         previous = self.mode
         self.mode = mode or self.mode
         try:
-            b = self.brain(provider, decider, planning=True, model=NoModel() if routine else None)
+            b = self.brain(provider, decider, planning=lesson is None, model=NoModel() if routine or lesson else None)
         except Exception:
             self.mode = previous
             raise
@@ -988,9 +997,9 @@ class Session:
             self.user_tasks.add(t.id)
         self.stopped.discard(t.id)
         self.current = t.id
-        if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
+        if not routine and not lesson and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
-        self.job = asyncio.create_task(self.plan(b, t, routine))
+        self.job = asyncio.create_task(self.plan(b, t, routine, lesson))
         return self.describe(t)
 
     async def fresh(self):
@@ -999,16 +1008,26 @@ class Session:
                 raise ValueError("waiting for a fresh frame")
             self.fresh_after = None
 
-    async def plan(self, b, t, routine=None):
+    def lesson_brain(self):
+        """The hands of a lesson: the gate and the client, no model. Set as the
+        one planning, so Stop reaches it."""
+        self.planning = self.brain(model=NoModel())
+        return self.planning
+
+    async def plan(self, b, t, routine=None, lesson=None):
         candidate = None
         try:
             await self.publish_tasks()
             await self.label("Thinking")
-            async with asyncio.timeout(self.cfg.max_seconds):
+            # A lesson's length is known: a long one gets the time its steps take.
+            limit = max(self.cfg.max_seconds, lessons.STEP_S * len(lesson.steps)) if lesson else self.cfg.max_seconds
+            async with asyncio.timeout(limit):
                 await self.fresh()
                 self.planning = b
                 try:
-                    if routine is None:
+                    if lesson is not None:
+                        result = await lessons.run(self, lesson)
+                    elif routine is None:
                         result = await b.run(t.title)
                     else:
                         result = await routines.replay(b, routine)

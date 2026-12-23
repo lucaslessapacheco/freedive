@@ -89,8 +89,11 @@ class Features:
             self._save_routine(rc.name, list(rc.steps))
             self._note(text, tr("Rotina “{name}” salva: ", name=rc.name) + "; ".join(rc.steps) + ".")
         elif rc.kind == "list":
-            self._note(text, (tr("Suas rotinas: ") + "; ".join(tr("{n} ({n2} passos)", n=n, n2=len(v)) for n, v in saved.items()) + ".")
-                       if saved else tr("Você ainda não tem rotinas. Diga “grava a rotina” e um nome para começar."))
+            every = {**{n: len(v) for n, v in saved.items()}, **{n: len(v["steps"]) for n, v in self.lessons.items()}}
+            self._note(text, (tr("Suas rotinas: ") + "; ".join(tr("{n} ({n2} passos)", n=n, n2=k) for n, k in every.items()) + ".")
+                       if every else tr("Você ainda não tem rotinas. Diga “grava a rotina” e um nome para começar."))
+        elif rc.kind == "delete" and self.lesson_delete(rc.name):
+            self._note(text, tr("Rotina “{name}” apagada.", name=rc.name))
         elif rc.kind == "delete":
             if rc.name not in saved:
                 self._note(text, tr("Não achei a rotina “{name}”.", name=rc.name))
@@ -106,7 +109,7 @@ class Features:
             last, last_mode, last_app = self._last_request
             self.start_run(last, last_mode, last_app, from_live=True)
         elif rc.kind == "schedule":
-            if rc.name not in saved:
+            if rc.name not in saved and rc.name not in self.lessons:
                 self._note(text, tr("Não achei a rotina “{name}”. Crie antes: “grava a rotina {name}”.",
                                    name=rc.name))
                 return True
@@ -127,6 +130,9 @@ class Features:
                 core.save_settings(SETTINGS, self.settings)
             self._note(text, tr("Rotina “{name}” sem horário agora.", name=rc.name) if had else tr("A rotina “{name}” não tinha horário.",
                                                                                          name=rc.name))
+        elif rc.kind == "run" and rc.name in self.lessons:
+            self._last_request = (text, mode, app)
+            self.run_lesson(rc.name, mode, app, text)
         elif rc.kind == "run":
             if rc.name not in saved:
                 return False
@@ -151,6 +157,10 @@ class Features:
                     sch = self.settings.schedules[name]
                     steps = list(self.settings.routines.get(name, []))
                     mode = sch.get("mode", "dry-run")
+                    if name in self.lessons and not (self.running() or self.routine_running or self.teaching):
+                        self.run_lesson(name, mode if mode != "drive" or self.drive_consent else "dry-run", None,
+                                        tr("rotina {name} (agendada)", name=name), asked=False)
+                        continue
                     if not steps or self.running() or self.routine_running:
                         continue  # nothing to run, or busy: the next time it comes round
                     if mode == "drive" and not self.drive_consent:
@@ -169,6 +179,8 @@ class Features:
                 raise core.RequestError(tr("Já são {MAX_ROUTINES} rotinas: apague uma antes.",
                                           MAX_ROUTINES=routines.MAX_ROUTINES))
             self.settings.routines[name] = steps[:routines.MAX_STEPS]
+            if self.lessons.pop(name, None) is not None:  # one routine per name
+                self.save_lessons()
             core.save_settings(SETTINGS, self.settings)
 
     def _run_routine(self, name: str, steps: list[str], mode: str, app: str | None) -> None:

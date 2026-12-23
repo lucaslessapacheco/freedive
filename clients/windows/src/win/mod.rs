@@ -8,6 +8,7 @@ pub mod jpeg;
 pub mod launch;
 pub mod monitor;
 pub mod probe;
+pub mod teach;
 
 use freedive_client_core::backend::Backends;
 use freedive_client_core::privacy::TargetBinding;

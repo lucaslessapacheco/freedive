@@ -499,3 +499,133 @@ fn a_page_list_takes_an_option_by_name_without_the_pointer() {
     std::thread::sleep(Duration::from_millis(500));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// "Teach once", the whole way: the real recorder watches real clicks and
+/// keys on the fixture, then the real brain repeats the lesson on a new one.
+/// The planner has nothing useful to say, so only the lesson can press.
+#[test]
+fn a_task_shown_once_is_repeated_and_its_password_is_never_read() {
+    if !enabled() {
+        return;
+    }
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
+        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput, VIRTUAL_KEY,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+    // Untagged input, as the user's own mouse and keyboard send it.
+    let send = |inputs: &[INPUT]| {
+        // SAFETY: initialized records.
+        let n = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
+        assert_eq!(n as usize, inputs.len(), "this desktop takes no input");
+        std::thread::sleep(Duration::from_millis(80));
+    };
+    let click = |x: i32, y: i32| {
+        // SAFETY: moves the pointer.
+        unsafe { SetCursorPos(x, y) }.unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        for flags in [MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP] {
+            send(&[INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        dwFlags: flags,
+                        ..Default::default()
+                    },
+                },
+            }]);
+        }
+        std::thread::sleep(Duration::from_millis(400));
+    };
+    let keys = |text: &str| {
+        for c in text.chars() {
+            for flags in [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP] {
+                send(&[INPUT {
+                    r#type: INPUT_KEYBOARD,
+                    Anonymous: INPUT_0 {
+                        ki: KEYBDINPUT {
+                            wVk: VIRTUAL_KEY(c as u16),
+                            dwFlags: flags,
+                            ..Default::default()
+                        },
+                    },
+                }]);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(400));
+    };
+
+    let shown = fixture();
+    let mut teacher = Command::new(env!("CARGO_BIN_EXE_freedive-windows"))
+        .arg("--teach")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let said = lines(&mut teacher);
+    assert_eq!(said.recv_timeout(Duration::from_secs(10)).unwrap(), "teaching");
+    // The fixture's controls: its window is at 120,120.
+    click(120 + 200, 120 + 25);
+    keys("ANA");
+    click(120 + 200, 120 + 65);
+    keys("X");
+    click(120 + 170, 120 + 127);
+    assert!(
+        shown
+            .out
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .starts_with("pressed name="),
+        "the click reached the button"
+    );
+    drop(teacher.stdin.take());
+    let all: Vec<String> = said.iter().collect();
+    assert!(teacher.wait().unwrap().success());
+    assert!(!all.iter().any(|l| l.contains(SECRET)), "the password was read");
+    let kinds: Vec<&str> = all.iter().map(|l| l.split(' ').next().unwrap()).collect();
+    assert_eq!(kinds, ["taught", "yours", "taught"], "{all:#?}");
+    let steps: Vec<serde_json::Value> = all
+        .iter()
+        .filter_map(|l| serde_json::from_str(l.strip_prefix("taught ")?).ok())
+        .collect();
+    assert_eq!(steps[0]["action"], "type", "{all:#?}");
+    assert_eq!(steps[0]["value"].as_str().unwrap().to_lowercase(), "ana");
+    assert_eq!(steps[1]["action"], "press", "{all:#?}");
+    assert_eq!(steps[1]["title"], "Press me");
+    drop(shown);
+
+    let dir = repo().join(".scratch");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (script, file) = (dir.join("teach-script.txt"), dir.join("teach-lesson.json"));
+    std::fs::write(&script, "done \"CANNOT: nothing\"\n").unwrap();
+    std::fs::write(
+        &file,
+        serde_json::json!({ "name": "cadastro", "steps": steps }).to_string(),
+    )
+    .unwrap();
+    let Some((_brain, url)) = brain(&script) else { return };
+    let again = fixture();
+    let out = Command::new(env!("CARGO_BIN_EXE_freedive-windows"))
+        .args([
+            "--brain",
+            &url,
+            "--mode",
+            "background",
+            "--private",
+            "freedive-fixture",
+            "--seconds",
+            "60",
+        ])
+        .args(["--text", "cadastro", "--lesson-file"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    let told = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{told}");
+    let pressed = again.out.recv_timeout(Duration::from_secs(5)).expect("no press");
+    assert_eq!(pressed.to_lowercase(), "pressed name=ana", "{told}");
+}

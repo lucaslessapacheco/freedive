@@ -1,0 +1,48 @@
+# The Windows client on a real desktop: it clicks, types, reads controls and
+# watches a task shown once (clients/windows/tests/e2e_windows.rs), with the
+# real brain and a scripted model. No key, nothing published.
+name: windows-desktop
+
+on:
+  push:
+    branches: [main, "ci/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: "1.98.1"
+
+jobs:
+  desktop:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal
+          rustup default $env:RUST_TOOLCHAIN
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Brain
+        shell: pwsh
+        run: python -m pip install --quiet .
+      - name: Unit tests
+        shell: pwsh
+        run: cargo test --locked --manifest-path clients/Cargo.toml -p freedive-windows --lib
+      - name: Desktop tests
+        shell: pwsh
+        env:
+          FREEDIVE_WINDOWS_E2E: "1"
+        run: |
+          $env:FREEDIVE_PYTHON = (Get-Command python).Source
+          cargo test --locked --manifest-path clients/Cargo.toml -p freedive-windows --test e2e_windows -- --test-threads=1 --nocapture

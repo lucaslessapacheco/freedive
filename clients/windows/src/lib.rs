@@ -25,6 +25,7 @@ pub mod frame;
 pub mod hooks;
 pub mod keys;
 pub mod launch;
+pub mod teach;
 pub mod uia;
 pub mod winlist;
 
@@ -63,6 +64,9 @@ pub fn main() -> i32 {
         }
     };
     let print = |line: String| println!("{line}");
+    if a.teach {
+        return runner::exit_code(teach_run(print));
+    }
     let result = if a.fake {
         let backends = fakes::backends(a.private.as_ref().map(|_| FAKE_TARGET)).0;
         runner::run_with_output(CLIENT_NAME, &a, backends, RunHooks::fake(), print)
@@ -71,6 +75,17 @@ pub fn main() -> i32 {
         real(&a, print)
     };
     runner::exit_code(result)
+}
+
+#[cfg(windows)]
+fn teach_run(output: impl FnMut(String)) -> Result<(), String> {
+    win::init()?;
+    win::teach::run(output)
+}
+
+#[cfg(not(windows))]
+fn teach_run(_: impl FnMut(String)) -> Result<(), String> {
+    Err("--teach runs on Windows only".into())
 }
 
 #[cfg(windows)]

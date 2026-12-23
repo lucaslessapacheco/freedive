@@ -8,6 +8,7 @@ Windows Credential Manager.
 The app is this file (FreeDive: the state, requests, the bar, settings) and:
     app_paths.py     where the files are          app_run.py       one request
     app_brain.py     the brain's process, keys    app_voice.py     speech and live voice
+    app_lessons.py   routines taught by doing them once (a mixin)
     app_features.py  instant actions, routines, before/after, update check (a mixin)
     app_window.py    the local HTTP server and the Edge window
 
@@ -35,6 +36,7 @@ import i18n
 from i18n import tr
 import instant
 import routines
+import lessons
 from overlay import Overlay
 
 if sys.platform == "win32":
@@ -44,6 +46,7 @@ else:
 
 from app_brain import Brain, detect_accounts, message_box, read_keys
 from app_features import Features
+from app_lessons import Lessons
 from app_paths import CHAT_MEMORY, CLIENT, LANGUAGES, LOGS, MEMORY_FILE, RUNS, SETTINGS, TITLE
 from app_run import Run
 from app_voice import Live, LocalLive, Voice
@@ -76,7 +79,7 @@ class BarActions:
         self.fd.bar_moved(spot)
 
 
-class FreeDive(Features):
+class FreeDive(Features, Lessons):
     def __init__(self):
         self.lock = threading.RLock()
         self.changed = threading.Condition(self.lock)  # long-polling windows wait on it
@@ -130,6 +133,7 @@ class FreeDive(Features):
             self.settings.live_provider = core.LOCAL_LIVE
         self.asks: dict[str, dict] = {}  # risk questions waiting for the user
         self.settings.routines = routines.clean(self.settings.routines)
+        self.load_lessons()
         self.recording: tuple[str, list[str]] | None = None  # "grava a rotina X": its name and the requests so far
         self.routine_running = False
         self._last_request: tuple[str, str, str | None] | None = None  # for "faz de novo"
@@ -203,6 +207,7 @@ class FreeDive(Features):
                 "running": self.running(),
                 "drive_consent": self.drive_consent,
                 "update": self.update, "update_check": self.settings.update_check,
+                "lessons": self.lessons_state(),
                 "asks": [a for a in self.asks.values() if a["deadline"] > time.time()],
                 "talk": dict(self.talk),
                 "voice": self.voice.status(self.settings, self.keys),
@@ -291,14 +296,16 @@ class FreeDive(Features):
     # ------------------------------------------------------------ runs
 
     def start_run(self, text: str, mode: str, app: str | None, from_live: bool = False,
-                  spoken: bool = False) -> None:
+                  spoken: bool = False, lesson: str | None = None) -> None:
+        if lesson is None and self.lesson_command(text, mode, app):
+            return
         with self.lock:
             if self.running():
                 raise core.RequestError(tr("Espere o pedido atual terminar, ou pare com Esc duas vezes."))
             if self.live.running() and not from_live:
                 raise core.RequestError(tr("O ao vivo está ligado: é só falar. Desligue-o para pedir por texto."))
-            rc = routines.parse(text)
-            act = instant.match(text) if mode in ("drive", "dry-run") and rc is None else None
+            rc = routines.parse(text) if lesson is None else None
+            act = instant.match(text) if mode in ("drive", "dry-run") and rc is None and lesson is None else None
         if rc is not None and self._routine_command(rc, text, mode, app):
             return
         if self.recording is not None and not self.routine_running:
@@ -312,7 +319,7 @@ class FreeDive(Features):
                 raise core.RequestError(tr("Espere o pedido atual terminar, ou pare com Esc duas vezes."))
             if self.brain_state[0] != "ready" or not self.brain.alive():
                 raise core.RequestError(tr("O FreeDive ainda não está pronto. Veja as Configurações."))
-            if (note := core.remember_request(text)) is not None:
+            if lesson is None and (note := core.remember_request(text)) is not None:
                 # "lembra que ..." is a note for the memory, not a task: kept now, no model.
                 note = self.settings.add_note(note)
                 self.settings.memory_on = True
@@ -332,9 +339,12 @@ class FreeDive(Features):
                 MEMORY_FILE.parent.mkdir(parents=True, exist_ok=True)
                 MEMORY_FILE.write_text(memory, encoding="utf-8")
                 memory_file = str(MEMORY_FILE)
-            cmd = core.client_command(str(CLIENT), self.brain.port, text, mode, app, self.settings.seconds,
+            seconds = max(self.settings.seconds, 12 * len(self.lesson_steps or [])) if lesson else self.settings.seconds
+            cmd = core.client_command(str(CLIENT), self.brain.port, text, mode, app, seconds,
                                       drive_consent=self.drive_consent, memory_file=memory_file,
-                                      screen_elements=self.settings.screen_elements)
+                                      screen_elements=self.settings.screen_elements or lesson is not None)
+            if lesson:
+                cmd += ["--lesson-file", lesson]
             if not CLIENT.exists():
                 raise core.RequestError(tr("Não achei o cliente do FreeDive. Rode o instalador de novo."))
             run = Run(id=len(self.runs) + 1, text=" ".join(text.split()), mode=mode, app=app)
@@ -522,6 +532,14 @@ class FreeDive(Features):
             summary = d[1]
         with self.lock:
             request = self.runs[-1].text if self.runs and self.runs[-1].status == "running" else ""
+        if self.lesson_steps and not core.is_sensitive(raw, request) and lessons.approved_before(raw, self.lesson_steps):
+            # A step of the routine the user approved whole. Money and passwords
+            # still ask, and so does what the model does when the screen changed.
+            try:
+                writer(core.frame_answer(confirm_id, True))
+            except core.RequestError:
+                pass
+            return
         if not core.is_sensitive(raw, request) and osapi.can_watch_input():
             # Sending, deleting: a short pause to review, as Skydive does. The
             # user cancels by touching the mouse or keyboard; otherwise it goes on.
@@ -1008,6 +1026,8 @@ class FreeDive(Features):
     def shutdown(self) -> None:
         self.live.stop()
         self.stop_run()
+        if self.teaching is not None:
+            self.teach_stop()
         self.brain.stop()
         if self.hotkey:
             self.hotkey.stop()
