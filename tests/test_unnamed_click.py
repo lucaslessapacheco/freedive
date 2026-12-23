@@ -117,3 +117,13 @@ def test_the_first_table_can_be_waited_for():
         assert await s.wait_for(1, W, H, timeout=1, first=True) is not None
 
     asyncio.run(main())
+
+
+def test_a_drag_onto_the_bare_page_does_not_carry_the_pages_title():
+    """Benchmark arrastar: "Quadro: Pagar boleto" read as a payment."""
+    page = dict(n=1, role="document", title="Quadro: Pagar boleto", x=0, y=0, w=W, h=H)
+    v = assess(gate(4.0), "drag 10 10 300 300", targets=[page])
+    assert v.action == "confirm" and v.target == ""
+    # A named drop place is still in the question.
+    v = assess(gate(4.0), "drag 10 10 565 268", targets=[PAY])
+    assert v.action == "confirm" and "Pagar agora" in (v.target + v.reason)

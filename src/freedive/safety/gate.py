@@ -757,7 +757,10 @@ class SafetyGate:
             else:
                 v = Verdict("allow", "", score, ms, backend)
             # Whatever the reason, the question says what the line lands on.
-            v.target = UNNAMED if unnamed else self._describe(cmd, under, targets)
+            # A drag dropped on the bare page lands on nothing named: the page's
+            # title ("Board: Pay bill") is not what the drag does.
+            page_only = cmd.verb == "drag" and all(el.get("role") in CONTAINER_ROLES for el in targets)
+            v.target = UNNAMED if unnamed else "" if page_only else self._describe(cmd, under, targets)
         return v or Verdict("allow")
 
     async def check(self, cmd: Command, frame: Frame | None = None, context: str = "") -> Verdict:

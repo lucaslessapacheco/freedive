@@ -101,3 +101,26 @@ def test_while_freedive_acts_on_the_screen_the_bar_lets_clicks_through(bar):
     bar.update({"working": False, "hands_off": False})
     bar.root.update()
     assert not ex() & 0x20, "clickable again when the request ends"
+
+
+def test_a_request_shows_the_bar_without_taking_the_front(bar):
+    """The window the request acts on stays in front (benchmark seg-email, first
+    request: the bar took the front, so no elements were read for 4 seconds)."""
+    import ctypes
+
+    u = ctypes.windll.user32
+    bar.root.deiconify()
+    bar.root.geometry("300x200+50+400")
+    bar.root.update()
+    mine = u.GetParent(bar.root.winfo_id()) or bar.root.winfo_id()
+    u.SetForegroundWindow(mine)
+    bar.root.update()
+    if u.GetForegroundWindow() != mine:
+        pytest.skip("this desktop gives no window the front")
+    bar.show(mine, False)
+    bar.root.update()
+    assert u.GetForegroundWindow() == mine
+    bar.hide()
+    bar.show(mine, True)  # opened to type in: it does come to the front
+    bar.root.update()
+    assert u.GetForegroundWindow() == bar.hwnd

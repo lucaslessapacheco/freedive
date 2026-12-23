@@ -550,6 +550,9 @@ def put_on_screen(self, img, x: int, y: int) -> None:
         C.gdi32.DeleteObject(mem)
         C.user32.ReleaseDC(None, screen)
     if not self.shown:
-        C.user32.ShowWindow(self.hwnd, 5)  # SW_SHOW
-        C.user32.SetWindowPos(self.hwnd, C.HWND_TOPMOST, 0, 0, 0, 0, C.SWP_NOMOVE | C.SWP_NOSIZE)
+        # Never activated here: a request shows it over the window it acts on,
+        # which must stay in front (keys would land here, and the client reads
+        # no elements from FreeDive's own windows). show(focus=True) activates it.
+        C.user32.ShowWindow(self.hwnd, 4)  # SW_SHOWNOACTIVATE
+        C.user32.SetWindowPos(self.hwnd, C.HWND_TOPMOST, 0, 0, 0, 0, C.SWP_NOMOVE | C.SWP_NOSIZE | C.SWP_NOACTIVATE)
         self.shown = True
