@@ -162,6 +162,8 @@ def make_handler(fd: FreeDive):
                     fd.start_run(str(body.get("text") or ""), str(body.get("mode") or "dry-run"), body.get("app") or None)
                 elif path == "/api/lesson/teach":
                     fd.teach_start(str(body.get("name") or ""))
+                elif path == "/api/lesson/suggestion":
+                    fd.suggestion(str(body.get("key") or ""), body.get("accept") is True)
                 elif path == "/api/lesson/done":
                     fd.teach_stop()
                 elif path == "/api/lesson/delete":

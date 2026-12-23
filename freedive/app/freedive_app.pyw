@@ -504,6 +504,8 @@ class FreeDive(Features, Lessons):
                     core.save_settings(SETTINGS, self.settings)
             else:
                 self.convo = (self.convo + [dict(turn, at=time.time())])[-12:]
+        if turn is not None:
+            self.count_repeat(run)
         self.bump()
         self._face = None
         if run.shot:
@@ -974,7 +976,7 @@ class FreeDive(Features, Lessons):
                     raise core.RequestError(tr("Essa anotação não existe mais."))
                 del s.memory_notes[i]
             elif action == "clear":
-                s.memory_notes, s.history = [], []
+                s.memory_notes, s.history, s.repeats = [], [], {}
                 MEMORY_FILE.unlink(missing_ok=True)
             else:
                 raise core.RequestError(tr("Ação desconhecida."))

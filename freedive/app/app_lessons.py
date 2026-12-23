@@ -46,6 +46,7 @@ class Lessons:
             "can": sys.platform == "win32",
             "teaching": {"name": t["name"], "steps": [lessons.describe(s) for s in t["steps"][-6:]], "n": len(t["steps"])}
             if t else None,
+            "suggest": lessons.suggested(self.settings.repeats, {*self.lessons, *self.settings.routines}),
             "waiting": self.lesson_wait[0] if self.lesson_wait else None,
             "saved": [{"name": n, "steps": [lessons.describe(s) for s in v["steps"]], "apps": lessons.apps(v["steps"])}
                       for n, v in self.lessons.items()],
@@ -151,6 +152,27 @@ class Lessons:
         else:
             self._note(said, tr("Aprendi “{name}”: {n} passo{s}. Diga “roda a rotina {name}” para eu repetir.",
                                name=name, n=len(steps), s="s" if len(steps) != 1 else ""))
+
+    def count_repeat(self, run) -> None:
+        """A request that worked and did something on the screen: the third time, the window offers a routine."""
+        if self.settings.memory_on and not self.routine_running and run.status == "done" and run.mode != "dry-run" \
+                and any(s[0] == "act" for s in run.steps):
+            with self.lock:
+                self.settings.repeats = lessons.count(self.settings.repeats, run.text, time.time())
+                core.save_settings(SETTINGS, self.settings)
+
+    def suggestion(self, key: str, accept: bool) -> None:
+        """The answer to the offer: save the request as a routine, or never offer it again."""
+        with self.lock:
+            r = self.settings.repeats.get(key)
+            if not isinstance(r, dict):
+                raise core.RequestError(tr("Essa sugestão não existe mais."))
+            if not accept:
+                r["no"] = True
+                core.save_settings(SETTINGS, self.settings)
+        if accept:
+            self._save_routine(lessons.name_of(key), [r["text"]])
+        self.bump()
 
     def lesson_delete(self, name: str) -> bool:
         with self.lock:

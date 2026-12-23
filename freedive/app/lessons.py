@@ -58,6 +58,34 @@ def goes_on(text: str) -> bool:
     return bool(_GO_ON.match(normalize(text)))
 
 
+REPEATS = 3  # the same request done this many times...
+REPEAT_DAYS = 14  # ...in this many days is worth a routine
+KEPT_REPEATS = 40
+
+
+def count(repeats: object, text: str, now: float) -> dict[str, dict]:
+    """The requests done lately, with this one counted. A request the user
+    said no to ("no") stays in, so it is never suggested again."""
+    out: dict[str, dict] = {}
+    for k, v in (repeats.items() if isinstance(repeats, dict) else ()):
+        if isinstance(v, dict) and isinstance(v.get("text"), str) and isinstance(v.get("at"), list):
+            at = [t for t in v["at"] if type(t) in (int, float) and now - t < REPEAT_DAYS * 86400]
+            if at or v.get("no"):
+                out[k] = {"text": v["text"], "at": at, **({"no": True} if v.get("no") else {})}
+    if key := normalize(text):
+        old = out.pop(key, {"at": []})
+        out[key] = {**old, "text": " ".join(text.split())[:300], "at": [*old["at"], now][-REPEATS:]}
+    return dict(list(out.items())[-KEPT_REPEATS:])
+
+
+def suggested(repeats: object, known: set[str]) -> dict | None:
+    """The newest request worth teaching: its key, text and a name for it."""
+    for k, v in reversed(list(repeats.items()) if isinstance(repeats, dict) else []):
+        if isinstance(v, dict) and not v.get("no") and len(v.get("at") or []) >= REPEATS and name_of(k) not in known:
+            return {"key": k, "text": v.get("text", k), "name": name_of(k)}
+    return None
+
+
 def step(d: object) -> dict | None:
     """One recorded step, only with what the protocol takes, or None."""
     if not isinstance(d, dict) or d.get("action") not in (*ACTIONS, YOURS):

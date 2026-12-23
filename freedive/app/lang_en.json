@@ -542,5 +542,10 @@
  "Passos: {0}": "Steps: {0}",
  "Nenhuma rotina ensinada ainda.": "No taught routines yet.",
  "Olhando você fazer: {0}": "Watching you: {0}",
- "roda a rotina {0}": "run the routine {0}"
+ "roda a rotina {0}": "run the routine {0}",
+ "Essa sugestão não existe mais.": "That suggestion is gone.",
+ "Você pede isso sempre. Virar rotina?": "You ask for this a lot. Make it a routine?",
+ "“{0}”. Mostre uma vez e o FreeDive repete sem gastar IA, ou salve o pedido como está.": "“{0}”. Show it once and FreeDive repeats it without using AI, or save the request as it is.",
+ "“{0}”. Salve e chame pelo nome.": "“{0}”. Save it and call it by name.",
+ "Salvar pedido": "Save request"
 }

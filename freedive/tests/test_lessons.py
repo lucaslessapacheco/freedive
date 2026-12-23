@@ -66,6 +66,7 @@ def fd(tmp_path, monkeypatch):
 
     monkeypatch.setattr(A, "LESSONS", tmp_path / "lessons.json")
     monkeypatch.setattr(A, "LESSON_RUN", tmp_path / "run.json")
+    monkeypatch.setattr(A, "SETTINGS", tmp_path / "settings.json")
     monkeypatch.setattr(A.osapi, "find_app_window", lambda *_: None)
 
     class App(A.Lessons):
@@ -128,3 +129,32 @@ def test_a_no_runs_nothing_and_the_scheduler_never_runs_unapproved(fd):
     fd.lessons["fechamento"]["steps"].append(dict(SAVE, app="excel"))
     with pytest.raises(core.RequestError):
         fd.run_lesson("fechamento", "background", "erp")
+
+
+def test_the_third_time_in_two_weeks_suggests_a_routine_and_a_no_is_kept():
+    day = 86400
+    r: dict = {}
+    for t in (0, day):
+        r = lessons.count(r, "Baixa o relatório  de vendas", t)
+    assert lessons.suggested(r, set()) is None
+    assert lessons.suggested(lessons.count(r, "baixa o relatorio de vendas!", 30 * day), set()) is None, "too far apart"
+    r = lessons.count(r, "baixa o relatório de vendas", 2 * day)
+    got = lessons.suggested(r, set())
+    assert got["name"] == "baixa o relatorio de vendas" and lessons.suggested(r, {got["name"]}) is None
+    r[got["key"]]["no"] = True
+    r = lessons.count(r, "baixa o relatório de vendas", 3 * day)
+    assert lessons.suggested(r, set()) is None
+    assert lessons.count("bad", "x", 0)["x"]["at"] == [0] and lessons.suggested({"a": 3}, set()) is None
+
+
+def test_only_requests_that_did_something_count(fd):
+    from app_run import Run
+
+    did = Run(1, "abre o relatório", "drive", None, status="done", steps=[["act", "x"]])
+    fd.count_repeat(did)
+    for other in (dict(status="error"), dict(mode="dry-run"), dict(steps=[["say", "oi"]])):
+        fd.count_repeat(Run(**{**did.__dict__, "text": "outro", **other}))
+    assert list(fd.settings.repeats) == ["abre o relatorio"]
+    fd.settings.memory_on = False
+    fd.count_repeat(did)
+    assert len(fd.settings.repeats["abre o relatorio"]["at"]) == 1

@@ -570,6 +570,19 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   if (!t) return '';
   return `<article class="run"><div class="end"><b>${L`Olhando você fazer: ${esc(t.name)}`}</b></div><ol style="margin:6px 0;padding-left:20px;font-size:13px;color:var(--muted)" start="${t.n - t.steps.length + 1}">${t.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol><button class="btn pri" type="button" data-teachdone="1">${L('Pronto')}</button></article>`;
  }
+ function suggestCard() {
+  const s = S.lessons.suggest;
+  if (!s || S.running || S.lessons.teaching) return '';
+  return `<article class="run upd"><div class="end"><b>${L('Você pede isso sempre. Virar rotina?')}</b></div><div style="font-size:13px;color:var(--muted)">${S.lessons.can ? L`“${esc(s.text)}”. Mostre uma vez e o FreeDive repete sem gastar IA, ou salve o pedido como está.` : L`“${esc(s.text)}”. Salve e chame pelo nome.`}</div><div style="display:flex;gap:8px">${S.lessons.can ? `<button type="button" class="shotbtn" data-sug="teach">${L('Ensinar')}</button>` : ''}<button type="button" class="shotbtn" data-sug="save">${L('Salvar pedido')}</button><button type="button" class="shotbtn" data-sug="no">${L('Não')}</button></div></article>`;
+ }
+ $('feed').addEventListener('click', async e => {
+  const b = e.target.closest('[data-sug]'), s = S && S.lessons.suggest;
+  if (!b || !s) return;
+  try {
+   if (b.dataset.sug === 'teach') await api('lesson/teach', {name: s.name});
+   else await api('lesson/suggestion', {key: s.key, accept: b.dataset.sug === 'save'});
+  } catch (x) { toast(x.message); }
+ });
  $('r-teach').addEventListener('click', async () => {
   try { await api('lesson/teach', {name: $('r-name').value}); $('r-name').value = ''; closeSettings(); } catch (e) { toast(e.message); }
  });
@@ -602,7 +615,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   $('empty').style.display = S.runs.length || notice || S.live.log.length ? 'none' : '';
   if (!S.runs.length) $('start').innerHTML = startHTML();
   [...feed.querySelectorAll('.run')].forEach(n => n.remove());
-  feed.insertAdjacentHTML('beforeend', runs + teachCard() + liveCard() + notice + updateCard());
+  feed.insertAdjacentHTML('beforeend', runs + teachCard() + liveCard() + notice + suggestCard() + updateCard());
   renderLive();
   renderAsk();
   drawMemory();
