@@ -15,6 +15,8 @@ import time
 import winreg
 from ctypes import wintypes
 
+from i18n import tr
+
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
@@ -64,7 +66,7 @@ def cred_write(target: str, secret: str) -> None:
     c.Persist = CRED_PERSIST_LOCAL_MACHINE
     c.UserName = "FreeDive"
     if not advapi32.CredWriteW(ctypes.byref(c), 0):
-        raise OSError(ctypes.get_last_error(), "Não foi possível salvar a chave no Gerenciador de Credenciais")
+        raise OSError(ctypes.get_last_error(), tr("Não foi possível salvar a chave no Gerenciador de Credenciais"))
 
 
 def cred_read(target: str) -> str | None:
@@ -72,7 +74,7 @@ def cred_read(target: str) -> str | None:
     if not advapi32.CredReadW(target, CRED_TYPE_GENERIC, 0, ctypes.byref(p)):
         if ctypes.get_last_error() == ERROR_NOT_FOUND:
             return None
-        raise OSError(ctypes.get_last_error(), "Não foi possível ler a chave do Gerenciador de Credenciais")
+        raise OSError(ctypes.get_last_error(), tr("Não foi possível ler a chave do Gerenciador de Credenciais"))
     try:
         c = p.contents
         return ctypes.string_at(c.CredentialBlob, c.CredentialBlobSize).decode("utf-16-le")
@@ -82,7 +84,7 @@ def cred_read(target: str) -> str | None:
 
 def cred_delete(target: str) -> None:
     if not advapi32.CredDeleteW(target, CRED_TYPE_GENERIC, 0) and ctypes.get_last_error() != ERROR_NOT_FOUND:
-        raise OSError(ctypes.get_last_error(), "Não foi possível apagar a chave")
+        raise OSError(ctypes.get_last_error(), tr("Não foi possível apagar a chave"))
 
 
 # ---------------------------------------------------------------- hotkey
@@ -111,9 +113,9 @@ def parse_hotkey(text: str) -> tuple[int, int]:
         elif part in VK:
             vk = VK[part]
         else:
-            raise ValueError(f"tecla desconhecida: {part}")
+            raise ValueError(tr("tecla desconhecida: {part}", part=part))
     if vk is None or mods == MOD_NOREPEAT:
-        raise ValueError("o atalho precisa de um modificador e uma tecla, como ctrl+space")
+        raise ValueError(tr("o atalho precisa de um modificador e uma tecla, como ctrl+space"))
     return mods, vk
 
 
@@ -144,7 +146,7 @@ class Hotkey:
             self._ready.set()
             return
         if not user32.RegisterHotKey(None, self.hotkey_id, mods, vk):
-            self.error = "outro programa já usa esse atalho"
+            self.error = tr("outro programa já usa esse atalho")
             self._ready.set()
             return
         self._ready.set()
@@ -456,7 +458,9 @@ class Mic:
         fmt = _WAVEFORMATEX(1, 1, self.rate, self.rate * 2, 2, 16, 0)
         err = winmm.waveInOpen(ctypes.byref(self._h), wintypes.UINT(0xFFFFFFFF), ctypes.byref(fmt), None, None, 0)
         if err:
-            raise OSError(f"o microfone não abriu (erro {err}): veja se há um microfone e se o Windows deixa apps usá-lo")
+            raise OSError(tr("o microfone não abriu (erro {err}): veja se há um microfone e se o Windows "
+                            "deixa apps usá-lo",
+                            err=err))
         size = self.rate * 2 // 10
         self._bufs = [ctypes.create_string_buffer(size) for _ in range(self.BUFFERS)]
         self._hdrs = [_WAVEHDR(ctypes.cast(b, ctypes.c_void_p), size, 0, 0, 0, 0, None, 0) for b in self._bufs]
@@ -655,7 +659,7 @@ def _send(inputs: list) -> None:
     arr = (_INPUT * len(inputs))(*inputs)
     sent = ctypes.windll.user32.SendInput(len(inputs), arr, ctypes.sizeof(_INPUT))
     if sent != len(inputs):
-        raise OSError("o Windows não aceitou as teclas")
+        raise OSError(tr("o Windows não aceitou as teclas"))
 
 
 def send_combo(keys) -> None:

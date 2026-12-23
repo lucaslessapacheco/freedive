@@ -26,6 +26,8 @@ import math
 import sys
 import time
 
+from i18n import tr
+
 if sys.platform == "win32":
     from ctypes import wintypes
 
@@ -462,7 +464,7 @@ class Companion:
         if state != self.state:
             self.changed_at = now
         self.state = state
-        self.label = fit(text) if text is not None else WORDS[state]
+        self.label = fit(text) if text is not None else tr(WORDS[state])
         self.error_at = now if state == "error" else None
         if state == "done":
             self.burst_at = now
@@ -513,7 +515,7 @@ class Companion:
         self.wake()
 
     def ask(self, summary: str, seconds: float) -> None:
-        self.set_state("waiting", "Esperando você")
+        self.set_state("waiting", tr("Esperando você"))
         self.confirm = {"summary": fit(summary, 48), "total": max(1.0, seconds), "start": time.monotonic()}
         self.wake()
 
@@ -857,8 +859,8 @@ class Companion:
         if self.confirm:
             c = self.confirm
             secs = math.ceil(max(0.0, c["total"] - (time.monotonic() - c["start"])))
-            text = COUNTDOWN.format(summary=c["summary"], secs=secs)
-            hint = CANCEL_HINT
+            text = tr(COUNTDOWN, summary=c["summary"], secs=secs)
+            hint = tr(CANCEL_HINT)
             fh = self._font(10.5 * s * SS, "regular")
             width = (10 + 6 + 7) * s + f.getlength(text) / SS + 8 * s + fh.getlength(hint) / SS + 12 * s
         elif self.label:

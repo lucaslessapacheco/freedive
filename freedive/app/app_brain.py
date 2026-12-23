@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 import freedive_core as core
+from i18n import tr
 
 if sys.platform == "win32":
     import winapi as osapi
@@ -82,13 +83,13 @@ class Brain:
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
-                raise RuntimeError(self.tail() or "o cérebro fechou ao iniciar")
+                raise RuntimeError(self.tail() or tr("o cérebro fechou ao iniciar"))
             try:
                 with socket.create_connection(("127.0.0.1", self.port), timeout=0.5):
                     return
             except OSError:
                 time.sleep(0.25)
-        raise RuntimeError("o cérebro demorou demais para iniciar")
+        raise RuntimeError(tr("o cérebro demorou demais para iniciar"))
 
     def tail(self, n: int = 6) -> str:
         try:

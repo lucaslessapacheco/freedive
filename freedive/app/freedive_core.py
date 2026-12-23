@@ -12,6 +12,8 @@ import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from i18n import UI_LANGUAGES, tr
+
 APP_NAME = "FreeDive"
 APP_ID = "FreeDive.App"
 CREDENTIAL_PREFIX = "FreeDive/"
@@ -80,14 +82,8 @@ def family_of(provider: str) -> Family:
 # What each mode does, in the words the window shows. Drive (the whole
 # screen, real keyboard and mouse) runs only after the user agreed in the
 # window; the client then gets --drive-consent.
-MODES: dict[str, str] = {
-    "dry-run": "Simulação (só mostra o que faria)",
-    "background": "No app (age só no app escolhido)",
-    "drive": "Tela toda (usa o teclado e o mouse)",
-    "guide": "Guia (explica e aponta, nunca age)",
-}
+MODES: dict[str, str] = {"dry-run": "Simulação", "background": "No app", "drive": "Tela toda", "guide": "Guia"}
 
-FULL_SCREEN = "Tela inteira"
 THEMES = ("system", "light", "dark")
 EFFORTS = ("low", "medium", "high")
 
@@ -121,9 +117,10 @@ def live_problem(settings: "Settings", keys: dict[str, str]) -> str | None:
     """Why Live mode cannot start, in plain words, or None."""
     label, env = LIVE_PROVIDERS[settings.live_provider]
     if env and not keys.get(env):
-        where = "Google Gemini" if env == "GEMINI_API_KEY" else "ChatGPT com o CLI desligado"
-        return (f"O ao vivo usa o {label}, que precisa da chave {env}. "
-                f"Cole a chave em Configurações > Modelo > {where}.")
+        where = "Google Gemini" if env == "GEMINI_API_KEY" else tr("ChatGPT com o CLI desligado")
+        return (tr("O ao vivo usa o {label}, que precisa da chave {env}. Cole a chave em "
+                  "Configurações > Modelo > {where}.",
+                  label=tr(label), env=env, where=where))
     return None
 
 
@@ -376,13 +373,13 @@ def live_command(exe: str, port: int, provider: str, mode: str, app: str | None,
     """The client in Live mode: microphone on stdin, events on stdout.
     allow_fake: the scripted fake:fixture model (development tests, no key)."""
     if provider == LOCAL_LIVE or (provider not in LIVE_PROVIDERS and not (allow_fake and provider == "fake:fixture")):
-        raise RequestError("Provedor do ao vivo desconhecido.")
+        raise RequestError(tr("Provedor do ao vivo desconhecido."))
     if mode not in MODES:
-        raise RequestError(f"Modo desconhecido: {mode}")
+        raise RequestError(tr("Modo desconhecido: {mode}", mode=mode))
     if mode == "background" and not app:
-        raise RequestError("No modo No app, escolha o app em que o FreeDive pode agir.")
+        raise RequestError(tr("No modo No app, escolha o app em que o FreeDive pode agir."))
     if mode == "drive" and not drive_consent:
-        raise ConsentNeeded("Permita o modo Tela toda primeiro.")
+        raise ConsentNeeded(tr("Permita o modo Tela toda primeiro."))
     cmd = [exe, "--brain", f"ws://127.0.0.1:{port}/v1/session", "--live", provider, "--mode", mode]
     if mode == "drive":
         cmd += ["--drive-consent", "--ask-confirm"]
@@ -487,12 +484,12 @@ MAX_TALK_SECONDS = 60
 def check_pcm(pcm: bytes) -> str | None:
     """Why a recording cannot be transcribed, or None."""
     if len(pcm) % 2:
-        return "Áudio inválido."
+        return tr("Áudio inválido.")
     seconds = len(pcm) / 2 / PCM_RATE
     if seconds < 0.25:
-        return "Fale um pouco mais: o áudio ficou curto demais."
+        return tr("Fale um pouco mais: o áudio ficou curto demais.")
     if seconds > MAX_TALK_SECONDS:
-        return f"Fale no máximo {MAX_TALK_SECONDS} segundos por vez."
+        return tr("Fale no máximo {MAX_TALK_SECONDS} segundos por vez.", MAX_TALK_SECONDS=MAX_TALK_SECONDS)
     return None
 
 
@@ -506,7 +503,8 @@ class Settings:
     provider: str = "demo"
     model: str = ""  # empty: the provider's default
     mode: str = "dry-run"
-    language: str = "pt-BR"
+    language: str = "pt-BR"  # of the requests: what the voice model listens for
+    ui_language: str = "auto"  # of the window, bar and replies FreeDive writes itself (i18n.py)
     hotkey: str = "ctrl+space"
     voice_hotkey: str = "ctrl+shift+space"  # turns the microphone on and off from anywhere
     seconds: int = DEFAULT_TASK_SECONDS
@@ -592,6 +590,8 @@ def load_settings(path: Path) -> Settings:
         s.effort = "low"
     if not isinstance(s.frame_width, int) or isinstance(s.frame_width, bool) or not 640 <= s.frame_width <= 1920:
         s.frame_width = 1920
+    if s.ui_language not in UI_LANGUAGES:
+        s.ui_language = "auto"
     if s.theme not in THEMES:
         s.theme = "system"
     if s.bar_pos not in BAR_POSITIONS:
@@ -747,8 +747,8 @@ class ConsentNeeded(RequestError):
 MAX_NOTES, MAX_NOTE_CHARS = 30, 200
 MAX_MEMORY_CHARS = 2000  # the brain's limit for memory.set
 _REMEMBER = re.compile(
-    r"^\s*(?:(?:ei|free\s*dive)[\s,]+)?(?:lembr[ae](?:-se)?|anot[ae]|guard[ae]|grav[ae]|memoriz[ae])"
-    r"(?:\s+(?:de|que|isso|isto))*\s*[:,]?\s+(.{3,})$",
+    r"^\s*(?:(?:ei|hey|free\s*dive)[\s,]+)?(?:lembr[ae](?:-se)?|anot[ae]|guard[ae]|grav[ae]|memoriz[ae]|remember)"
+    r"(?:\s+(?:de|que|isso|isto|that|this))*\s*[:,]?\s+(.{3,})$",
     re.IGNORECASE | re.DOTALL,
 )
 
@@ -769,7 +769,7 @@ IGNORED = "(ignorado)"  # the reply to a sentence that was not meant for FreeDiv
 SPOKEN_HINT = (
     "O pedido atual foi falado ao microfone e transcrito; pode ter erros de transcrição, "
     "ou ser conversa com outra pessoa na sala. Se não for um pedido para você, não faça nada "
-    f'e termine só com: done "{IGNORED}"'
+    'e termine só com: done "{ignored}"'
 )
 
 
@@ -779,18 +779,23 @@ def conversation_text(turns: list[dict], now: float) -> str:
     live = [t for t in turns if now - t.get("at", 0) <= CONVERSATION_MINUTES * 60][-MAX_TURNS:]
     if not live:
         return ""
-    lines = ["Conversa até agora (a mais antiga primeiro). O pedido atual continua esta conversa:"]
-    for t in live:
-        lines.append(f"- Usuário: {t['ask'][:200]}")
-        if t.get("did"):
-            lines.append(f"  Você fez: {t['did'][:240]}")
-        if t.get("reply"):
-            lines.append(f"  Você respondeu: {t['reply'][:240]}")
+    lines = [tr("Conversa até agora (a mais antiga primeiro). O pedido atual continua esta "
+               "conversa:")]
+    for turn in live:
+        lines.append(tr("- Usuário: {ask}", ask=turn["ask"][:200]))
+        if turn.get("did"):
+            lines.append(tr("  Você fez: {did}", did=turn["did"][:240]))
+        if turn.get("reply"):
+            lines.append(tr("  Você respondeu: {reply}", reply=turn["reply"][:240]))
     return "\n".join(lines)
 
 
 def is_ignored(text: str) -> bool:
     return IGNORED in text
+
+
+# A step that only says a pause to review happened, in either language.
+REVIEW_STEPS = ("Revisado", "Revisando", "Reviewed", "Reviewing")
 
 
 def turn_of(ask: str, steps: list, status: str) -> dict | None:
@@ -799,12 +804,12 @@ def turn_of(ask: str, steps: list, status: str) -> dict | None:
     reply = next((t for k, t in reversed(steps) if k in ("done", "say") and t), "")
     if is_ignored(reply):
         return None
-    acts = [t for k, t in steps if k == "act" and not t.startswith(("Revisado", "Revisando"))]
+    acts = [t for k, t in steps if k == "act" and not t.startswith(REVIEW_STEPS)]
     did = "; ".join(acts[-5:])
     if status == "stopped":
-        reply = (reply + " " if reply else "") + "(parado pelo usuário antes de terminar)"
+        reply = (reply + " " if reply else "") + tr("(parado pelo usuário antes de terminar)")
     elif status == "error":
-        reply = (reply + " " if reply else "") + "(não terminou)"
+        reply = (reply + " " if reply else "") + tr("(não terminou)")
     return {"ask": " ".join(ask.split()), "did": did, "reply": reply}
 
 
@@ -863,14 +868,14 @@ def memory_text(s: Settings, skip: str = "", conversation: str = "", spoken: boo
     request came (these first: the most useful), the user's notes, then recent
     requests (newest first), within the brain's limit. Notes and recent
     requests only while the memory is on."""
-    parts = [p for p in (conversation, SPOKEN_HINT if spoken else "") if p]
+    parts = [p for p in (conversation, tr(SPOKEN_HINT, ignored=IGNORED) if spoken else "") if p]
     if not s.memory_on:
         return "\n\n".join(parts)[:MAX_MEMORY_CHARS]
     if s.memory_notes:
-        parts.append("O usuário pediu para lembrar:\n" + "\n".join(f"- {n}" for n in s.memory_notes))
+        parts.append(tr("O usuário pediu para lembrar:\n") + "\n".join(f"- {n}" for n in s.memory_notes))
     recent = [h for h in s.history if h != skip][:10]
     if recent:
-        parts.append("Pedidos recentes (o mais novo primeiro):\n" + "\n".join(f"- {h}" for h in recent))
+        parts.append(tr("Pedidos recentes (o mais novo primeiro):\n") + "\n".join(f"- {h}" for h in recent))
     return "\n\n".join(parts)[:MAX_MEMORY_CHARS]
 
 
@@ -879,13 +884,13 @@ def client_command(exe: str, port: int, text: str, mode: str, app: str | None, s
                    screen_elements: bool = False) -> list[str]:
     text = " ".join(text.split())
     if not text:
-        raise RequestError("Escreva o que o FreeDive deve fazer.")
+        raise RequestError(tr("Escreva o que o FreeDive deve fazer."))
     if mode not in MODES:
-        raise RequestError(f"Modo desconhecido: {mode}")
+        raise RequestError(tr("Modo desconhecido: {mode}", mode=mode))
     if mode == "background" and not app:
-        raise RequestError("No modo No app, escolha o app em que o FreeDive pode agir.")
+        raise RequestError(tr("No modo No app, escolha o app em que o FreeDive pode agir."))
     if mode == "drive" and not drive_consent:
-        raise ConsentNeeded("Permita o modo Tela toda primeiro.")
+        raise ConsentNeeded(tr("Permita o modo Tela toda primeiro."))
     cmd = [exe, "--brain", f"ws://127.0.0.1:{port}/v1/session", "--text", text, "--mode", mode]
     if mode == "drive":
         # Typing and Return where focus is unknown are allowed (the user accepted
@@ -923,13 +928,13 @@ class Outcome:
     def summary(self) -> str:
         lines = list(self.said)
         if self.stopped:
-            lines.append("Parado: você apertou Esc duas vezes.")
+            lines.append(tr("Parado: você apertou Esc duas vezes."))
         if self.done or self.failed:
-            lines.append(f"{self.done} passo(s) feito(s)" + (f", {len(self.failed)} recusado(s)" if self.failed else ""))
-        lines += [f"  recusado: {f}" for f in self.failed]
+            lines.append(tr("{done} passo(s) feito(s)", done=self.done) + (tr(", {n} recusado(s)", n=len(self.failed)) if self.failed else ""))
+        lines += [tr("  recusado: {f}", f=f) for f in self.failed]
         if self.error:
-            lines.append(f"Erro: {self.error}")
-        return "\n".join(lines) or ("Pronto." if self.ok else "Não terminou.")
+            lines.append(tr("Erro: {e}", e=self.error))
+        return "\n".join(lines) or (tr("Pronto.") if self.ok else tr("Não terminou."))
 
 
 # The client's own stderr lines that are information, not errors.
@@ -945,7 +950,7 @@ def parse_client(stdout: str, stderr: str, code: int) -> Outcome:
         elif line.startswith("stopped:"):
             stopped = True
         elif line.startswith("confirm false: "):
-            failed.append("recusado pela segurança: " + line[len("confirm false: "):])
+            failed.append(tr("recusado pela segurança: ") + line[len("confirm false: "):])
         elif m := _RESULT.match(line):
             if m.group(2) == "true":
                 done += 1
@@ -959,13 +964,15 @@ def friendly(err: str) -> str:
     """Plain-language versions of the client's common errors."""
     e = err.lower()
     if "cannot reach the brain" in e or "handshake failed" in e:
-        return "O cérebro do FreeDive não respondeu. Feche e abra o app de novo."
+        return tr("O cérebro do FreeDive não respondeu. Feche e abra o app de novo.")
     if "no visible window" in e or "no running" in e:
-        return "O app escolhido não tem janela visível. Abra-o (sem minimizar) e tente de novo."
+        return tr("O app escolhido não tem janela visível. Abra-o (sem minimizar) e tente de "
+                 "novo.")
     if "timed out before the task ended" in e:
-        return "Demorou demais e foi interrompido. Tente um pedido menor ou aumente o tempo nas configurações."
+        return tr("Demorou demais e foi interrompido. Tente um pedido menor ou aumente o tempo "
+                 "nas configurações.")
     if "no_target_app" in e:
-        return "Em segundo plano, escolha o app em que o FreeDive pode agir."
+        return tr("Em segundo plano, escolha o app em que o FreeDive pode agir.")
     return err
 
 
@@ -991,14 +998,16 @@ def account_problem(provider: str, accounts: dict[str, str]) -> str | None:
     state = accounts.get(cli)
     if state == "signed-in":
         return None
-    name, install, login = _HOWTO[cli]
+    name, install, login = (tr(x) for x in _HOWTO[cli])
     if state in (None, "missing"):
-        return f"{name} não foi encontrado neste PC. Instale com {install}, depois rode {login}."
+        return tr("{name} não foi encontrado neste PC. Instale com {install}, depois rode "
+                 "{login}.",
+                 name=name, install=install, login=login)
     if state == "api-key-only":
-        return f"{name} está logado com chave de API. Rode {login}."
+        return tr("{name} está logado com chave de API. Rode {login}.", name=name, login=login)
     if state == "signed-out":
-        return f"{name} não está logado. Rode {login} num terminal."
-    return f"Não consegui confirmar o login. Rode {login} num terminal."
+        return tr("{name} não está logado. Rode {login} num terminal.", name=name, login=login)
+    return tr("Não consegui confirmar o login. Rode {login} num terminal.", login=login)
 
 
 def default_provider(accounts: dict[str, str], keys: dict[str, str]) -> str:
@@ -1014,7 +1023,7 @@ def default_provider(accounts: dict[str, str], keys: dict[str, str]) -> str:
 
 def model_label(s: "Settings") -> str:
     spec = s.model_spec().split(":", 1)[1]
-    return f"{PROVIDERS[s.provider].label} · {spec or 'modelo padrão'}"
+    return f"{tr(PROVIDERS[s.provider].label)} · {spec or tr('modelo padrão')}"
 
 
 def saved_port(text: str) -> int | None:
@@ -1059,45 +1068,48 @@ def describe_command(line: str) -> tuple[str, str] | None:
     # A question from the brain names the element: press #10 (button "Finalizar compra").
     # Or a click by position: click 565 268 (button "Pagar agora").
     if UNNAMED_TARGET in rest:
-        return "act", "Clicar num ponto da tela que não consegui identificar. Confira antes"
+        return "act", tr("Clicar num ponto da tela que não consegui identificar. Confira antes")
     named = re.search(r'\((?:[^"()]*)"((?:[^"\\]|\\.)*)"[^"]*\)\s*$', rest) if target or verb in ("click", "double") else None
     name = re.sub(r"\\(.)", r"\1", named.group(1)) if named else ""
     if named:
         rest = rest[: named.start()].rstrip()
-    on = f" em “{name}”" if name else f" no elemento {target}" if target else ""
+    on = tr(" em “{name}”", name=name) if name else tr(" no elemento {target}", target=target) if target else ""
     if verb == "say":
         return "say", _quoted(rest)
     if verb == "done":
-        return "done", _quoted(rest) or "Pronto"
+        return "done", _quoted(rest) or tr("Pronto")
     if verb == "type":
         enter = "\\n" in rest  # a typed line break: the text, then Enter
         text = _quoted(rest.replace("\\n", ""))
-        return "act", f"Digitando “{text}”{on}" + (" e apertando Enter" if enter else "")
+        return "act", tr("Digitando “{what}”{on}", what=text, on=on) + (tr(" e apertando Enter") if enter else "")
     if verb in ("click", "double", "focus"):
-        what = {"click": "Clicando", "double": "Clique duplo", "focus": "Focando"}[verb]
-        return "act", f"{what}{on}" if on else f"{what} na tela"
+        what = {"click": tr("Clicando"), "double": tr("Clique duplo"), "focus": tr("Focando")}[verb]
+        if name:
+            return "act", tr("{what} em “{name}”", what=what, name=name)
+        return "act", tr("{what} no elemento {target}", what=what, target=target) if target else tr("{what} na tela", what=what)
     if verb == "press":
         if target:
-            return "act", f"Apertando “{name}”" if name else f"Acionando o elemento {target}"
-        return "act", f"Tecla {rest.strip()}"
+            return "act", tr("Apertando “{name}”", name=name) if name else tr("Acionando o elemento {target}",
+                                                                   target=target)
+        return "act", tr("Tecla {v}", v=rest.strip())
     if verb == "scroll":
-        return "act", "Rolando a tela"
+        return "act", tr("Rolando a tela")
     if verb == "drag":
-        return "act", "Arrastando"
+        return "act", tr("Arrastando")
     if verb == "open":
-        return "act", f"Abrindo {_quoted(rest)}"
+        return "act", tr("Abrindo {v}", v=_quoted(rest))
     if verb == "move":
-        return "look", "Indo até o ponto"
+        return "look", tr("Indo até o ponto")
     if verb == "wait":
-        return "look", "Esperando a tela responder"
+        return "look", tr("Esperando a tela responder")
     if verb == "point":
-        return "act", f"Apontando {_quoted(rest)}".rstrip()
+        return "act", tr("Apontando {v}", v=_quoted(rest)).rstrip()
     if verb in ("inspect", "note", "task", "hold", "release", "copy", "clear", "erase"):
         return None
     if verb in ("ink", "circle", "arrow", "highlight", "box", "ellipse", "line", "stroke", "step", "label",
                 "card", "text", "pen", "marker", "answer"):
         label = _QUOTED.search(rest)
-        return "look", "Indicou na tela" + (f": {label.group(1)}" if label else "")
+        return "look", tr("Indicou na tela") + (f": {label.group(1)}" if label else "")
     return "act", line
 
 
@@ -1144,21 +1156,21 @@ def timing_summary(acc: dict, total_s: float | None) -> list[list[str]]:
         return [a[key] for a in acc.get("actions", []) if isinstance(a.get(key), (int, float))]
 
     def sec(ms: float) -> str:
-        return f"{ms / 1000:.1f} s".replace(".", ",") if ms >= 1000 else f"{ms:.0f} ms"
+        return f"{ms / 1000:.1f} s".replace(".", tr(",")) if ms >= 1000 else f"{ms:.0f} ms"
 
     rows = []
     if "first" in acc and "start" in acc and acc["first"] >= acc["start"]:
-        rows.append(["Até a primeira ação", sec((acc["first"] - acc["start"]) * 1000)])
+        rows.append([tr("Até a primeira ação"), sec((acc["first"] - acc["start"]) * 1000)])
     if ttft := acc.get("ttft"):
-        rows.append(["Modelo começou a responder (média)", sec(sum(ttft) / len(ttft))])
+        rows.append([tr("Modelo começou a responder (média)"), sec(sum(ttft) / len(ttft))])
     if inf := nums("inference"):
-        rows.append(["Modelo escrevendo cada passo (média)", sec(sum(inf) / len(inf))])
+        rows.append([tr("Modelo escrevendo cada passo (média)"), sec(sum(inf) / len(inf))])
     if app := nums("app_response"):
-        rows.append(["Tela reagiu (média)", sec(sum(app) / len(app))])
+        rows.append([tr("Tela reagiu (média)"), sec(sum(app) / len(app))])
     if acts := acc.get("actions"):
-        rows.append(["Ações", str(len(acts))])
+        rows.append([tr("Ações"), str(len(acts))])
     if rows and total_s is not None and total_s >= 0:
-        rows.append(["Total", sec(total_s * 1000)])
+        rows.append([tr("Total"), sec(total_s * 1000)])
     return rows
 
 
@@ -1171,11 +1183,11 @@ def steps_from_events(events: list[dict]) -> list[tuple[str, str]]:
         elif e.get("type") == "fallback":
             now = "Claude" if "claude" in str(e.get("now", "")) else "ChatGPT"
             was = "Claude" if "claude" in str(e.get("was", "")) else "ChatGPT"
-            out.append(("act", f"O limite do {was} acabou: continuei pelo {now}"))
+            out.append(("act", tr("O limite do {was} acabou: continuei pelo {now}", was=was, now=now)))
         elif e.get("type") == "shield" and isinstance(e.get("covered"), dict):
-            what = {"cpf": "CPF", "cnpj": "CNPJ", "card": "cartão", "cvv": "código de segurança", "balance": "saldo"}
+            what = {"cpf": "CPF", "cnpj": "CNPJ", "card": tr("cartão"), "cvv": tr("código de segurança"), "balance": tr("saldo")}
             names = ", ".join(what.get(k, k) for k in e["covered"])
-            out.append(("look", f"Escudo de privacidade: cobri {names} antes de mandar a tela"))
+            out.append(("look", tr("Escudo de privacidade: cobri {names} antes de mandar a tela", names=names)))
         elif e.get("type") == "run_done" and e.get("error"):
             out.append(("error", friendly(str(e["error"]))))
     return out

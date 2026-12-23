@@ -33,6 +33,8 @@ import threading
 import time
 from pathlib import Path
 
+from i18n import tr
+
 NAME = "linux"
 HAS_BAR = False  # no floating bar: the shortcut brings the window up, or listens
 CLIENT_EXE = "freedive-linux"
@@ -79,17 +81,17 @@ def _collection():
     try:
         import secretstorage
     except ImportError as e:
-        raise OSError("o chaveiro do sistema (Secret Service) não está disponível") from e
+        raise OSError(tr("o chaveiro do sistema (Secret Service) não está disponível")) from e
     try:
         conn = secretstorage.dbus_init()
         coll = secretstorage.get_default_collection(conn)
         if coll.is_locked():
             coll.unlock()
         if coll.is_locked():
-            raise OSError("o chaveiro do sistema está trancado")
+            raise OSError(tr("o chaveiro do sistema está trancado"))
         return coll
     except secretstorage.exceptions.SecretStorageException as e:
-        raise OSError(f"o chaveiro do sistema não respondeu: {e}") from e
+        raise OSError(tr("o chaveiro do sistema não respondeu: {e}", e=e)) from e
 
 
 def _attrs(target: str) -> dict:
@@ -137,9 +139,9 @@ def parse_hotkey(text: str) -> tuple[frozenset, str]:
         elif part in KEYSYM:
             key = KEYSYM[part]
         else:
-            raise ValueError(f"tecla desconhecida: {part}")
+            raise ValueError(tr("tecla desconhecida: {part}", part=part))
     if key is None or not mods:
-        raise ValueError("o atalho precisa de um modificador e uma tecla, como ctrl+space")
+        raise ValueError(tr("o atalho precisa de um modificador e uma tecla, como ctrl+space"))
     return frozenset(mods), key
 
 
@@ -213,7 +215,8 @@ class Hotkey:
             if "gnome" in desktop() and gnome_bind("bar" if hotkey_id == 1 else "voice", gnome_accel(mods, key),
                                                    f"{freedive_command()} {flag}"):
                 return
-            self.error = (f"no Wayland, crie um atalho do sistema para o comando: {freedive_command()} {flag}")
+            self.error = (tr("no Wayland, crie um atalho do sistema para o comando: {command} {flag}",
+                            command=freedive_command(), flag=flag))
             return
         self._thread = threading.Thread(target=self._run, args=(mods, key), daemon=True, name="hotkey")
         self._thread.start()
@@ -223,12 +226,12 @@ class Hotkey:
         try:
             from Xlib import XK, X, error
         except ImportError:
-            self.error = "falta o python-xlib (reinstale o FreeDive)"
+            self.error = tr("falta o python-xlib (reinstale o FreeDive)")
             self._ready.set()
             return
         d = _x11()
         if d is None:
-            self.error = "sem tela X11 para o atalho"
+            self.error = tr("sem tela X11 para o atalho")
             self._ready.set()
             return
         try:
@@ -243,7 +246,7 @@ class Hotkey:
                 root.grab_key(code, mask | extra, True, X.GrabModeAsync, X.GrabModeAsync, onerror=caught)
             d.sync()
             if caught.get_error():
-                self.error = "outro programa já usa esse atalho"
+                self.error = tr("outro programa já usa esse atalho")
                 self._ready.set()
                 return
             self._ready.set()
@@ -653,11 +656,12 @@ class Mic:
     def start(self) -> None:
         cmd = recorder(self.rate)
         if cmd is None:
-            raise OSError("o microfone não abriu: instale pulseaudio-utils (parec) ou alsa-utils (arecord)")
+            raise OSError(tr("o microfone não abriu: instale pulseaudio-utils (parec) ou alsa-utils "
+                            "(arecord)"))
         try:
             self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
         except OSError as e:
-            raise OSError(f"o microfone não abriu ({e})") from e
+            raise OSError(tr("o microfone não abriu ({e})", e=e)) from e
         self._thread = threading.Thread(target=self._run, daemon=True, name="mic")
         self._thread.start()
 
@@ -711,14 +715,14 @@ def send_combo(keys) -> None:
 
     d = _x11()
     if d is None:
-        raise OSError("sem X11 aqui")
+        raise OSError(tr("sem X11 aqui"))
     try:
         codes = []
         for k in keys:
             sym = XK.string_to_keysym(_KEYSYM.get(k, k))
             code = d.keysym_to_keycode(sym)
             if not code:
-                raise OSError(f"tecla desconhecida: {k}")
+                raise OSError(tr("tecla desconhecida: {k}", k=k))
             codes.append(code)
         for c in codes:
             xtest.fake_input(d, X.KeyPress, c)
@@ -735,7 +739,7 @@ def wheel(notches: int) -> None:
 
     d = _x11()
     if d is None:
-        raise OSError("sem X11 aqui")
+        raise OSError(tr("sem X11 aqui"))
     try:
         button = 5 if notches > 0 else 4
         for _ in range(abs(notches) * 3):  # an X wheel click is a smaller step than Windows' notch
@@ -789,7 +793,7 @@ def read_controls(hwnd: int, timeout: float = 8.0) -> list[dict]:
 
 
 def click(x: int, y: int) -> None:
-    raise OSError("ainda não no Linux")
+    raise OSError("numbers on the controls: Windows only")
 
 
 def can_number() -> bool:

@@ -18,6 +18,8 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+from i18n import tr
+
 SCROLL_NOTCHES = 5  # one "rola pra baixo": five wheel notches
 SCROLL_SMALL = 2  # "um pouco"
 MORE_SECONDS = 15.0  # "mais um pouco" repeats the last scroll within this time
@@ -88,70 +90,70 @@ def _scroll(n: int, label: str) -> Action:
        rf"(?: (?:pra|para|hacia)?\s?{_DOWN})?|(?:rola(?:r)?|scroll|desplaza(?:r|te)?) (?:a pagina |the page |la pagina )?"
        rf"(?:pra |para |hacia )?{_DOWN} {_LITTLE}|desce {_LITTLE}|scroll down {_LITTLE}")
 def _down_small(m):
-    return _scroll(SCROLL_SMALL, "Rolar um pouco para baixo")
+    return _scroll(SCROLL_SMALL, tr("Rolar um pouco para baixo"))
 
 
 @_rule(rf"(?:rola(?:r)?|scroll|desplaza(?:r|te)?|sube|sobe) (?:a pagina |the page |la pagina )?{_LITTLE} "
        rf"(?:pra |para |hacia )?{_UP}|(?:rola(?:r)?|scroll|desplaza(?:r|te)?) (?:a pagina |the page |la pagina )?"
        rf"(?:pra |para |hacia )?{_UP} {_LITTLE}|sobe {_LITTLE}|sube {_LITTLE}")
 def _up_small(m):
-    return _scroll(-SCROLL_SMALL, "Rolar um pouco para cima")
+    return _scroll(-SCROLL_SMALL, tr("Rolar um pouco para cima"))
 
 
 @_rule(rf"(?:rola(?:r)?|scroll|desplaza(?:r|te)?|move) (?:a pagina |the page |la pagina )?(?:pra |para |hacia )?{_DOWN}"
        rf"|desce(?:r)?(?: a pagina)?|baja(?: la pagina)?|page down|pagina abajo")
 def _down(m):
-    return _scroll(SCROLL_NOTCHES, "Rolar para baixo")
+    return _scroll(SCROLL_NOTCHES, tr("Rolar para baixo"))
 
 
 @_rule(rf"(?:rola(?:r)?|scroll|desplaza(?:r|te)?|move) (?:a pagina |the page |la pagina )?(?:pra |para |hacia )?{_UP}"
        rf"|sobe(?:r)?(?: a pagina)?|sube(?: la pagina)?|page up|pagina arriba")
 def _up(m):
-    return _scroll(-SCROLL_NOTCHES, "Rolar para cima")
+    return _scroll(-SCROLL_NOTCHES, tr("Rolar para cima"))
 
 
 @_rule(r"mais um pouco|um pouco mais|mais um pouquinho|um pouquinho mais|a (?:bit|little) more|un poco mas")
 def _again(m):
-    return Action("again", "Mais um pouco")
+    return Action("again", tr("Mais um pouco"))
 
 
 @_rule(r"(?:vai|volta|sobe) (?:pro|para o|ao) (?:topo|inicio|comeco)(?: da pagina)?|(?:scroll|go) to the top"
        r"|ve al (?:inicio|principio)|sube al principio")
 def _top(m):
-    return Action("keys", "Ir para o topo", keys=("ctrl", "home"))
+    return Action("keys", tr("Ir para o topo"), keys=("ctrl", "home"))
 
 
 @_rule(r"(?:vai|desce) (?:pro|para o|ao) (?:fim|final)(?: da pagina)?|(?:scroll|go) to the (?:bottom|end)"
        r"|ve al final|baja al final")
 def _bottom(m):
-    return Action("keys", "Ir para o fim", keys=("ctrl", "end"))
+    return Action("keys", tr("Ir para o fim"), keys=("ctrl", "end"))
 
 
 @_rule(r"(?:abre |abrir |abra |open |opens |open a |abre una |abrir una )?(?:uma )?(?:nova aba|new tab|nueva pestana)")
 def _new_tab(m):
-    return Action("keys", "Nova aba", keys=("ctrl", "t"))
+    return Action("keys", tr("Nova aba"), keys=("ctrl", "t"))
 
 
 @_rule(r"(?:reabre|reabrir|reopen|reabre la) (?:a )?(?:aba fechada|ultima aba fechada|closed tab|last closed tab"
        r"|pestana cerrada)")
 def _reopen(m):
-    return Action("keys", "Reabrir a aba fechada", keys=("ctrl", "shift", "t"))
+    return Action("keys", tr("Reabrir a aba fechada"), keys=("ctrl", "shift", "t"))
 
 
 @_rule(r"(?:vai (?:pra|para) a )?(?:proxima aba|aba seguinte)|next tab|(?:go to the )?next tab|siguiente pestana"
        r"|pestana siguiente")
 def _next_tab(m):
-    return Action("keys", "Próxima aba", keys=("ctrl", "tab"))
+    return Action("keys", tr("Próxima aba"), keys=("ctrl", "tab"))
 
 
 @_rule(r"(?:(?:volta|vai) (?:pra|para)(?: a)? )?aba anterior|previous tab|(?:go to the )?previous tab|pestana anterior")
 def _prev_tab(m):
-    return Action("keys", "Aba anterior", keys=("ctrl", "shift", "tab"))
+    return Action("keys", tr("Aba anterior"), keys=("ctrl", "shift", "tab"))
 
 
 @_rule(r"(?:vai (?:pra|para) a |muda (?:pra|para) a )?ultima aba|(?:go to the |switch to the )?last tab|ultima pestana")
 def _last_tab(m):
-    return Action("keys", "Última aba", keys=("ctrl", "9"))
+    return Action("keys", tr("Última aba"), keys=("ctrl", "9"))
 
 
 @_rule(r"(?:(?:vai|muda|volta|go|switch|ve|cambia) )?(?:(?:pra|para|to|a) )?(?:(?:a|the|la) )?"
@@ -161,74 +163,74 @@ def _last_tab(m):
 def _tab_n(m):
     raw = m.group("n") or m.group("o")
     n = int(raw) if raw.isdigit() else _NUM[raw]
-    return Action("keys", f"Aba {n}", keys=("ctrl", str(n)))
+    return Action("keys", tr("Aba {n}", n=n), keys=("ctrl", str(n)))
 
 
 @_rule(r"volta(?:r)?(?: a pagina| uma pagina| pagina)?|pagina anterior|go back|back|vuelve(?: atras)?|atras|regresa")
 def _back(m):
-    return Action("keys", "Voltar", keys=("alt", "left"))
+    return Action("keys", tr("Voltar"), keys=("alt", "left"))
 
 
 @_rule(r"avanca(?:r)?(?: a pagina| uma pagina)?|proxima pagina|go forward|forward|adelante|avanza")
 def _forward(m):
-    return Action("keys", "Avançar", keys=("alt", "right"))
+    return Action("keys", tr("Avançar"), keys=("alt", "right"))
 
 
 @_rule(r"(?:atualiza|recarrega|atualizar|recarregar)(?: a pagina)?|reload(?: the page)?|refresh(?: the page)?"
        r"|(?:recarga|actualiza)(?: la pagina)?")
 def _reload(m):
-    return Action("keys", "Recarregar a página", keys=("f5",))
+    return Action("keys", tr("Recarregar a página"), keys=("f5",))
 
 
 @_rule(r"(?:vai (?:pra|para) a )?barra de endereco|address bar|barra de direcciones")
 def _address(m):
-    return Action("keys", "Barra de endereço", keys=("ctrl", "l"))
+    return Action("keys", tr("Barra de endereço"), keys=("ctrl", "l"))
 
 
 @_rule(r"(?:procura|buscar|busca|pesquisa) na pagina|find on (?:the )?page|buscar en la pagina")
 def _find(m):
-    return Action("keys", "Procurar na página", keys=("ctrl", "f"))
+    return Action("keys", tr("Procurar na página"), keys=("ctrl", "f"))
 
 
 @_rule(r"(?:aumenta|aumentar|mais)(?: o)? zoom|da (?:um )?zoom|zoom in|mas zoom|aumenta(?:r)? el zoom|acerca")
 def _zoom_in(m):
-    return Action("keys", "Aumentar o zoom", keys=("ctrl", "+"))
+    return Action("keys", tr("Aumentar o zoom"), keys=("ctrl", "+"))
 
 
 @_rule(r"(?:diminui|diminuir|menos)(?: o)? zoom|zoom out|menos zoom|(?:disminuye|reduce)(?: el)? zoom|aleja")
 def _zoom_out(m):
-    return Action("keys", "Diminuir o zoom", keys=("ctrl", "-"))
+    return Action("keys", tr("Diminuir o zoom"), keys=("ctrl", "-"))
 
 
 @_rule(r"zoom normal|tira o zoom|volta o zoom(?: ao normal)?|reset(?: the)? zoom|restablece el zoom|zoom al 100")
 def _zoom_reset(m):
-    return Action("keys", "Zoom normal", keys=("ctrl", "0"))
+    return Action("keys", tr("Zoom normal"), keys=("ctrl", "0"))
 
 
 @_rule(r"seleciona(?:r)? tudo|select all|selecciona(?:r)? todo")
 def _select_all(m):
-    return Action("keys", "Selecionar tudo", keys=("ctrl", "a"))
+    return Action("keys", tr("Selecionar tudo"), keys=("ctrl", "a"))
 
 
 @_rule(r"copia(?:r)?(?: isso| o texto| a selecao)?|copy(?: that| it| the selection)?|copia(?: eso| la seleccion)?")
 def _copy(m):
-    return Action("keys", "Copiar", keys=("ctrl", "c"))
+    return Action("keys", tr("Copiar"), keys=("ctrl", "c"))
 
 
 @_rule(r"desfaz(?:er)?|undo|deshace(?:r)?")
 def _undo(m):
-    return Action("keys", "Desfazer", keys=("ctrl", "z"))
+    return Action("keys", tr("Desfazer"), keys=("ctrl", "z"))
 
 
 @_rule(r"(?:troca|trocar|alterna|alternar|muda|mudar) (?:de )?janela|switch (?:apps|windows)"
        r"|cambia(?:r)? de ventana|alt tab")
 def _switch(m):
-    return Action("keys", "Trocar de janela", keys=("alt", "tab"))
+    return Action("keys", tr("Trocar de janela"), keys=("alt", "tab"))
 
 
 @_rule(r"mostra(?:r)? a area de trabalho|show (?:the )?desktop|muestra el escritorio|minimiza tudo")
 def _desktop(m):
-    return Action("keys", "Mostrar a área de trabalho", keys=("win", "d"))
+    return Action("keys", tr("Mostrar a área de trabalho"), keys=("win", "d"))
 
 
 # Apps and folders FreeDive may open. The value is what the OS layer opens.
@@ -268,14 +270,14 @@ _ART = r"(?:o |a |os |as |el |la |the |my |meu |minha |meus |minhas |mi |mis )?"
        "|".join(sorted(FOLDERS, key=len, reverse=True)) + r")(?: folder)?")
 def _folder(m):
     name, target = FOLDERS[m.group("f")]
-    return Action("open", f"Abrir a pasta {name}", target="folder:" + target)
+    return Action("open", tr("Abrir a pasta {name}", name=tr(name)), target="folder:" + target)
 
 
 @_rule(rf"{_OPEN} {_ART}(?:app |aplicativo |programa |aplicacion )?(?P<a>" +
        "|".join(re.escape(k) for k in sorted(APPS, key=len, reverse=True)) + r")(?: app)?")
 def _app(m):
     name, target = APPS[m.group("a")]
-    return Action("open", f"Abrir {name}", target="app:" + target)
+    return Action("open", tr("Abrir {name}", name=tr(name)), target="app:" + target)
 
 
 _MORE_NUM = {"nove": 9, "nine": 9, "nueve": 9, "dez": 10, "ten": 10, "diez": 10, "onze": 11, "eleven": 11, "once": 11,
@@ -290,12 +292,12 @@ _NUM_WORDS = "|".join(sorted({**_NUM, **_MORE_NUM}, key=len, reverse=True))
 @_rule(r"(?:mostra(?:r)?|mostre|exibe|show|muestra(?:r)?|pon) (?:os |the |los )?(?:numeros|numbers)(?: nos botoes)?"
        r"|numera(?:r)? (?:os )?botoes|numeros|numbers")
 def _numbers_show(m):
-    return Action("numbers", "Mostrar os números", extra={"do": "show"})
+    return Action("numbers", tr("Mostrar os números"), extra={"do": "show"})
 
 
 @_rule(r"(?:esconde(?:r)?|tira(?:r)?|some com|hide|oculta(?:r)?|quita(?:r)?) (?:os |the |los )?(?:numeros|numbers)")
 def _numbers_hide(m):
-    return Action("numbers", "Esconder os números", extra={"do": "hide"})
+    return Action("numbers", tr("Esconder os números"), extra={"do": "hide"})
 
 
 @_rule(rf"(?:clica(?:r)?|clique|aperta(?:r)?|toca(?:r)?|click|press|tap|haz clic|pulsa(?:r)?|dale)"
@@ -304,7 +306,7 @@ def _numbers_hide(m):
 def _numbers_click(m):
     raw = m.group("n") or m.group("m")
     n = int(raw) if raw.isdigit() else {**_NUM, **_MORE_NUM}[raw]
-    return Action("numbers", f"Clicar no {n}", extra={"do": "click", "n": n})
+    return Action("numbers", tr("Clicar no {n}", n=n), extra={"do": "click", "n": n})
 
 
 def match(text: str) -> Action | None:

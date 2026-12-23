@@ -24,6 +24,7 @@ import math
 import time
 
 import companion as C
+from i18n import tr
 
 W, H = 620, 56  # the pill, in points
 CARD_GAP = 10
@@ -376,9 +377,9 @@ class Bar:
                 lines.append((ln, k["muted"], f))
         status = ""
         if self.state["mic"] == "transcribing":
-            status = "Entendendo o que você disse"
+            status = tr("Entendendo o que você disse")
         elif self.state["working"]:
-            status = self.state["status"] or "Trabalhando"
+            status = self.state["status"] or tr("Trabalhando")
         if status:
             lines.append(("\0" + status, k["muted"], self.font(13 * u)))
         if self.agent_text:
@@ -441,7 +442,7 @@ class Bar:
             rects["stop"] = (st_c - r_btn, cy - r_btn, st_c + r_btn, cy + r_btn)
             right = st_c - r_btn - 10 * u
         fm = self.font(12.5 * u, "semibold")
-        label = self.state["mode"] or "Só ver"
+        label = self.state["mode"] or tr("Só ver")
         cw = fm.getlength(label) + 34 * u
         d.rounded_rectangle((right - cw, cy - 14 * u, right, cy + 14 * u), radius=14 * u, fill=k["chip"])
         d.text((right - cw + 13 * u, cy), label, font=fm, fill=k["blue"], anchor="lm")
@@ -466,10 +467,10 @@ class Bar:
             d.text((fx0, cy), shown, font=ff, fill=k["ink"], anchor="lm")
             cx = fx0 + ff.getlength(text[start:max(start, caret)])
         else:
-            hint = ("Diga ou escreva uma pergunta ou outra instrução…" if self.state["working"]
-                    else "Fale ou escreva o que o FreeDive deve fazer…")
+            hint = (tr("Diga ou escreva uma pergunta ou outra instrução…") if self.state["working"]
+                    else tr("Fale ou escreva o que o FreeDive deve fazer…"))
             if self.state["mic"] != "off" and not self.state["working"]:
-                hint = "Ouvindo… diga o que quer, ou “desliga”"
+                hint = tr("Ouvindo… diga o que quer, ou “desliga”")
             while ff.getlength(hint) > fx1 - fx0 and len(hint) > 4:
                 hint = hint[:-2].rstrip() + "…"
             d.text((fx0, cy), hint, font=ff, fill=k["muted"], anchor="lm")

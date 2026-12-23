@@ -31,6 +31,8 @@ import threading
 import time
 
 import freedive_core as core
+import i18n
+from i18n import tr
 import instant
 import routines
 from overlay import Overlay
@@ -82,6 +84,8 @@ class FreeDive(Features):
         self.talk = {"seq": 0, "active": False, "held": 0.0}  # the hold-to-talk shortcut
         self.first_run = not SETTINGS.exists()
         self.settings = core.load_settings(SETTINGS)
+        if i18n.set_language(self.settings.ui_language) == "en" and self.first_run:
+            self.settings.language = "auto"  # a computer in another language: hear whatever is spoken
         self.keys = read_keys()
         self.accounts: dict[str, str] = {}
         self.brain = Brain()
@@ -159,7 +163,7 @@ class FreeDive(Features):
         face = None
         if live and not self.running():
             ll = self.local_live
-            face = (("listening", None) if ll.user_active else ("thinking", "Entendendo")
+            face = (("listening", None) if ll.user_active else ("thinking", tr("Entendendo"))
                     if ll.agent_active else ("idle", ""))
         if face != self._face:
             self._face = face
@@ -179,7 +183,7 @@ class FreeDive(Features):
         ll = self.local_live
         mic = ("off" if not ll.listening_in_bar() else "transcribing" if ll.agent_active
                else "hearing" if ll.user_active else "on")
-        self.bubble.bar_state(working=working, status=status, mic=mic, mode=core.BAR_MODES[self.bar_mode],
+        self.bubble.bar_state(working=working, status=status, mic=mic, mode=tr(core.BAR_MODES[self.bar_mode]),
                               pos=self.settings.bar_pos, error=self.bar_error,
                               hands_off=working and run is not None and run.mode == "drive")
 
@@ -203,10 +207,10 @@ class FreeDive(Features):
                 "talk": dict(self.talk),
                 "voice": self.voice.status(self.settings, self.keys),
                 "live": self.live.info(),
-                "live_providers": [{"id": k, "label": v[0], "key_env": v[1], "key_saved": not v[1] or v[1] in self.keys}
+                "live_providers": [{"id": k, "label": tr(v[0]), "key_env": v[1], "key_saved": not v[1] or v[1] in self.keys}
                                    for k, v in core.LIVE_PROVIDERS.items()],
                 "model_label": core.model_label(self.settings),
-                "settings": {k: getattr(self.settings, k) for k in ("provider", "model", "mode", "language", "hotkey", "voice_hotkey", "seconds", "theme", "effort",
+                "settings": {k: getattr(self.settings, k) for k in ("provider", "model", "mode", "language", "ui_language", "hotkey", "voice_hotkey", "seconds", "theme", "effort",
                                                         "bubble", "action_speed", "fast_steps", "screen_elements", "think_first", "frame_width",
                                                         "shield", "plan_fallback")},
                 "history": self.settings.history,
@@ -214,13 +218,13 @@ class FreeDive(Features):
                            "recent": len(self.settings.history)},
                 "hotkey_error": self.hotkey.error if self.hotkey else None,
                 "providers": [
-                    {"id": k, "label": q.label, "hint": q.hint, "default_model": q.default_model.split(":", 1)[1],
+                    {"id": k, "label": tr(q.label), "hint": tr(q.hint), "default_model": q.default_model.split(":", 1)[1],
                      "models": list(q.models), "effort": bool(q.effort_env),
                      "key_env": q.key_env, "key_saved": bool(q.key_env and q.key_env in self.keys),
                      "account": self._account_badge(k)}
                     for k, q in core.PROVIDERS.items()
                 ],
-                "families": [{"id": f.id, "label": f.label, "cli": f.cli, "api": f.api} for f in core.FAMILIES],
+                "families": [{"id": f.id, "label": tr(f.label), "cli": f.cli, "api": f.api} for f in core.FAMILIES],
                 "runs": [dataclasses.asdict(r) for r in self.runs[-20:]],
                 # Development only: the companion's last drawing error, to test it.
                 **({"dev_convo": self.convo[-2:], "dev_bar_open": self.bar_is_open, "dev_chat_busy": self.chat_busy}
@@ -234,14 +238,14 @@ class FreeDive(Features):
         cli = core.account_of(provider)
         if cli is None:
             return None
-        return {"signed-in": "conectado", "signed-out": "não logado", "missing": "não instalado"}.get(
-            self.accounts.get(cli, ""), "verificando" if not self.accounts else "não confirmado")
+        return {"signed-in": tr("conectado"), "signed-out": tr("não logado"), "missing": tr("não instalado")}.get(
+            self.accounts.get(cli, ""), tr("verificando") if not self.accounts else tr("não confirmado"))
 
     # ------------------------------------------------------------ brain
 
     def boot(self) -> None:
         """Find the signed-in CLIs, pick a first-run provider, then start the brain."""
-        self.brain_state = ("starting", "Procurando as IAs deste PC")
+        self.brain_state = ("starting", tr("Procurando as IAs deste PC"))
         self.bump()
 
         self.check_update()
@@ -265,8 +269,10 @@ class FreeDive(Features):
             return
         if env := core.missing_key(self.settings, self.keys):
             self.brain.stop()
-            label = core.PROVIDERS[self.settings.provider].label
-            self.brain_state = ("nokey", f"Cole a chave {env} de {label} nas Configurações (engrenagem), ou escolha Demonstração.")
+            label = tr(core.PROVIDERS[self.settings.provider].label)
+            self.brain_state = ("nokey", tr("Cole a chave {env} de {label} nas Configurações (engrenagem), ou escolha "
+                                           "Demonstração.",
+                                           env=env, label=label))
             self.bump()
             return
         self.brain_state = ("starting", "")
@@ -277,7 +283,7 @@ class FreeDive(Features):
                 self.brain.start(self.settings, self.keys, self.accounts)
                 self.brain_state = ("ready", "")
             except Exception as e:  # noqa: BLE001 - shown to the user
-                self.brain_state = ("error", f"O cérebro não iniciou: {e}")
+                self.brain_state = ("error", tr("O cérebro não iniciou: {e}", e=e))
             self.bump()
 
         threading.Thread(target=go, daemon=True).start()
@@ -288,9 +294,9 @@ class FreeDive(Features):
                   spoken: bool = False) -> None:
         with self.lock:
             if self.running():
-                raise core.RequestError("Espere o pedido atual terminar, ou pare com Esc duas vezes.")
+                raise core.RequestError(tr("Espere o pedido atual terminar, ou pare com Esc duas vezes."))
             if self.live.running() and not from_live:
-                raise core.RequestError("O ao vivo está ligado: é só falar. Desligue-o para pedir por texto.")
+                raise core.RequestError(tr("O ao vivo está ligado: é só falar. Desligue-o para pedir por texto."))
             rc = routines.parse(text)
             act = instant.match(text) if mode in ("drive", "dry-run") and rc is None else None
         if rc is not None and self._routine_command(rc, text, mode, app):
@@ -303,22 +309,22 @@ class FreeDive(Features):
             return
         with self.lock:
             if self.running():
-                raise core.RequestError("Espere o pedido atual terminar, ou pare com Esc duas vezes.")
+                raise core.RequestError(tr("Espere o pedido atual terminar, ou pare com Esc duas vezes."))
             if self.brain_state[0] != "ready" or not self.brain.alive():
-                raise core.RequestError("O FreeDive ainda não está pronto. Veja as Configurações.")
+                raise core.RequestError(tr("O FreeDive ainda não está pronto. Veja as Configurações."))
             if (note := core.remember_request(text)) is not None:
                 # "lembra que ..." is a note for the memory, not a task: kept now, no model.
                 note = self.settings.add_note(note)
                 self.settings.memory_on = True
                 core.save_settings(SETTINGS, self.settings)
                 run = Run(id=len(self.runs) + 1, text=" ".join(text.split()), mode=mode, app=app, status="done",
-                          title="Anotado", steps=[["say", f"Vou lembrar: {note}"]])
+                          title=tr("Anotado"), steps=[["say", tr("Vou lembrar: {note}", note=note)]])
                 self.runs.append(run)
-                self.bubble.agent(f"Vou lembrar: {note}")
+                self.bubble.agent(tr("Vou lembrar: {note}", note=note))
                 self.bump()
                 return
             if app and app not in core.apps_for_picker(osapi.visible_app_executables()):
-                raise core.RequestError(f"Não achei uma janela aberta de {app}.")
+                raise core.RequestError(tr("Não achei uma janela aberta de {app}.", app=app))
             memory = core.memory_text(self.settings, skip=" ".join(text.split()),
                                       conversation=core.conversation_text(self.convo, time.time()), spoken=spoken)
             memory_file = None
@@ -330,7 +336,7 @@ class FreeDive(Features):
                                       drive_consent=self.drive_consent, memory_file=memory_file,
                                       screen_elements=self.settings.screen_elements)
             if not CLIENT.exists():
-                raise core.RequestError("Não achei o cliente do FreeDive. Rode o instalador de novo.")
+                raise core.RequestError(tr("Não achei o cliente do FreeDive. Rode o instalador de novo."))
             run = Run(id=len(self.runs) + 1, text=" ".join(text.split()), mode=mode, app=app)
             self.runs.append(run)
             self.settings.mode = mode
@@ -350,7 +356,7 @@ class FreeDive(Features):
             self.open_bar(osapi.find_app_window(TITLE) or osapi.foreground(), focus=False)
         self.bubble.user(run.text)
         if mode == "drive":
-            self.bubble.agent("Tire a mão do mouse e do teclado: vou usar a tela. Esc duas vezes para parar.")
+            self.bubble.agent(tr("Tire a mão do mouse e do teclado: vou usar a tela. Esc duas vezes para parar."))
         self.bump()
         if mode in ("drive", "background"):
             run.shot = str(time.time_ns())
@@ -382,7 +388,7 @@ class FreeDive(Features):
                     proc.stdin.write(data)
                     proc.stdin.flush()
                 except (OSError, AttributeError, ValueError):
-                    raise core.RequestError("O pedido já terminou.") from None
+                    raise core.RequestError(tr("O pedido já terminou.")) from None
 
         def read_out():
             for raw in proc.stdout:
@@ -460,24 +466,26 @@ class FreeDive(Features):
             if not any(s[0] == "say" for s in run.steps):
                 run.steps.extend(["say", s] for s in o.said)
             if o.stopped or self.stop_asked:
-                run.status, run.title = "stopped", "Parado"
+                run.status, run.title = "stopped", tr("Parado")
             elif o.ok:
                 run.status = "done"
-                run.title = "Plano pronto, nada foi clicado" if run.mode == "dry-run" else "Pronto"
+                run.title = tr("Plano pronto, nada foi clicado") if run.mode == "dry-run" else tr("Pronto")
             else:
-                run.status, run.title = "error", "Não terminou"
+                run.status, run.title = "error", tr("Não terminou")
             parts = []
             if o.done:
-                parts.append(f"{o.done} passo{'s' if o.done != 1 else ''}")
+                parts.append(tr("{done} passo{s}", done=o.done, s="s" if o.done != 1 else ""))
             if o.failed:
-                parts.append(f"{len(o.failed)} recusado{'s' if len(o.failed) != 1 else ''}: {', '.join(o.failed[:3])}")
+                parts.append(tr("{n} recusado{s}: {which}",
+                               n=len(o.failed), s="s" if len(o.failed) != 1 else "", which=", ".join(o.failed[:3])))
             if o.error and run.status != "stopped":
                 parts.append(o.error)
             run.detail = " · ".join(parts)
             if any("interrupted by the user" in f for f in o.failed):
                 # The takeover guard: the user's own mouse or keys stop Tela toda at once.
-                run.status, run.title = "stopped", "Parei porque você mexeu no mouse ou no teclado"
-                run.detail = "No modo Tela toda, não toque em nada enquanto ele trabalha (Esc duas vezes para parar)."
+                run.status, run.title = "stopped", tr("Parei porque você mexeu no mouse ou no teclado")
+                run.detail = tr("No modo Tela toda, não toque em nada enquanto ele trabalha (Esc duas vezes "
+                               "para parar).")
             turn = core.turn_of(run.text, run.steps, run.status)
             if turn is None:  # not meant for FreeDive (talk in the room): as if never heard
                 self.runs.remove(run)
@@ -531,8 +539,8 @@ class FreeDive(Features):
             self.asks[confirm_id] = {"id": confirm_id, "summary": summary,
                                      "deadline": time.time() + max(5.0, min(seconds, 120.0))}
             self.ask_writers[confirm_id] = writer
-        self.bubble.state("waiting", "Esperando você")
-        self.bubble.agent(f"Posso fazer isto? {summary} (responda na janela do FreeDive)")
+        self.bubble.state("waiting", tr("Esperando você"))
+        self.bubble.agent(tr("Posso fazer isto? {summary} (responda na janela do FreeDive)", summary=summary))
         if hwnd := osapi.find_app_window(TITLE):
             osapi.restore_quietly(hwnd)
         self.bump()
@@ -550,7 +558,7 @@ class FreeDive(Features):
     def _review(self, confirm_id: str, summary: str, writer) -> None:
         watch = osapi.InputWatch()
         end = time.monotonic() + core.REVIEW_SECONDS
-        self._note_step("look", f"Revisando antes de fazer: {summary}")
+        self._note_step("look", tr("Revisando antes de fazer: {summary}", summary=summary))
         approved = True
         self.bubble.ask(summary, core.REVIEW_SECONDS)
         while end - time.monotonic() > 0:
@@ -567,19 +575,19 @@ class FreeDive(Features):
         if approved:
             self.reviewed_run = self._run_id()
         else:
-            self.bubble.agent("Cancelado: você assumiu o controle.")
+            self.bubble.agent(tr("Cancelado: você assumiu o controle."))
         self._note_step("act" if approved else "error",
-                        "Revisado, seguiu" if approved else "Cancelado por você durante a revisão")
+                        tr("Revisado, seguiu") if approved else tr("Cancelado por você durante a revisão"))
 
     def answer(self, confirm_id: str, approved: bool) -> None:
         with self.lock:
             ask = self.asks.pop(confirm_id, None)
             writer = self.ask_writers.pop(confirm_id, None)
         if ask is None or writer is None:
-            raise core.RequestError("Essa pergunta já expirou.")
+            raise core.RequestError(tr("Essa pergunta já expirou."))
         writer(core.frame_answer(confirm_id, approved))
         self.bubble.state("working" if approved else "idle", None if approved else "")
-        self.bubble.agent("Pode fazer." if approved else "Não vou fazer.")
+        self.bubble.agent(tr("Pode fazer.") if approved else tr("Não vou fazer."))
         self.bump()
         # A request steps aside again so the agent works in the app it was in.
         if self.running() and not self.live.running() and (hwnd := osapi.find_app_window(TITLE)):
@@ -588,28 +596,28 @@ class FreeDive(Features):
     def start_live(self, mode: str, app: str | None) -> None:
         with self.lock:
             if self.running():
-                raise core.RequestError("Espere o pedido atual terminar antes de ligar o ao vivo.")
+                raise core.RequestError(tr("Espere o pedido atual terminar antes de ligar o ao vivo."))
             if self.brain_state[0] != "ready" or not self.brain.alive():
-                raise core.RequestError("O FreeDive ainda não está pronto. Veja as Configurações.")
+                raise core.RequestError(tr("O FreeDive ainda não está pronto. Veja as Configurações."))
             # Development only: FREEDIVE_DEV=1 and FREEDIVE_LIVE_FAKE=1 run the scripted
             # fake:fixture model, so Live can be tested without a key.
             fake = os.environ.get("FREEDIVE_DEV") == "1" and os.environ.get("FREEDIVE_LIVE_FAKE") == "1"
             provider = "fake:fixture" if fake else self.settings.live_provider
             if provider == core.LOCAL_LIVE:
                 if not (v := self.voice.status(self.settings, self.keys))["ready"]:
-                    raise core.RequestError("O ao vivo pela assinatura usa a voz do PC. " + v["problem"])
+                    raise core.RequestError(tr("O ao vivo pela assinatura usa a voz do PC. ") + v["problem"])
                 if why := core.account_problem(self.settings.provider, self.accounts):
                     raise core.RequestError(why)
                 if mode == "background" and not app:
-                    raise core.RequestError("No modo No app, escolha o app em que o FreeDive pode agir.")
+                    raise core.RequestError(tr("No modo No app, escolha o app em que o FreeDive pode agir."))
                 if mode == "drive" and not self.drive_consent:
-                    raise core.ConsentNeeded("Permita o modo Tela toda primeiro.")
+                    raise core.ConsentNeeded(tr("Permita o modo Tela toda primeiro."))
                 if app and app not in core.apps_for_picker(osapi.visible_app_executables()):
-                    raise core.RequestError(f"Não achei uma janela aberta de {app}.")
+                    raise core.RequestError(tr("Não achei uma janela aberta de {app}.", app=app))
                 self.api_live.stop()
                 self.live = self.local_live
                 model = core.model_label(self.settings)  # start() below also stops the bar's microphone
-                self.local_live.start(f"{core.LIVE_PROVIDERS[provider][0]} · {model}", mode, app)
+                self.local_live.start(f"{tr(core.LIVE_PROVIDERS[provider][0])} · {model}", mode, app)
                 threading.Thread(target=self.voice.warm, args=(self.settings,), daemon=True).start()
                 return
             self.local_live.stop()
@@ -617,10 +625,10 @@ class FreeDive(Features):
             if not fake and (why := core.live_problem(self.settings, self.keys)):
                 raise core.RequestError(why)
             if app and app not in core.apps_for_picker(osapi.visible_app_executables()):
-                raise core.RequestError(f"Não achei uma janela aberta de {app}.")
+                raise core.RequestError(tr("Não achei uma janela aberta de {app}.", app=app))
             cmd = core.live_command(str(CLIENT), self.brain.port, provider, mode, app,
                                     drive_consent=self.drive_consent, allow_fake=fake)
-            label = "Teste (sem modelo)" if fake else core.LIVE_PROVIDERS[provider][0]
+            label = tr("Teste (sem modelo)") if fake else tr(core.LIVE_PROVIDERS[provider][0])
             self.live.start(cmd, label, mode, app)
 
     # ------------------------------------------------------------ the bar
@@ -671,14 +679,14 @@ class FreeDive(Features):
     def _bar_listen(self) -> None:
         with self.lock:
             if self.brain_state[0] != "ready" or not self.brain.alive():
-                raise core.RequestError("O FreeDive ainda não está pronto.")
+                raise core.RequestError(tr("O FreeDive ainda não está pronto."))
             if not (v := self.voice.status(self.settings, self.keys))["ready"]:
-                raise core.RequestError("Para falar, ative a voz nas Configurações. " + v["problem"])
+                raise core.RequestError(tr("Para falar, ative a voz nas Configurações. ") + v["problem"])
             if self.bar_mode == "drive" and not self.drive_consent:
-                raise core.RequestError("Aceite os termos do Tela toda na janela do FreeDive primeiro.")
+                raise core.RequestError(tr("Aceite os termos do Tela toda na janela do FreeDive primeiro."))
             self.api_live.stop()
             self.live = self.local_live
-            label = f"{core.LIVE_PROVIDERS[core.LOCAL_LIVE][0]} · {core.model_label(self.settings)}"
+            label = f"{tr(core.LIVE_PROVIDERS[core.LOCAL_LIVE][0])} · {core.model_label(self.settings)}"
             self.local_live.start(label, self.bar_mode, None, mic=True)
         threading.Thread(target=self.voice.warm, args=(self.settings,), daemon=True).start()
 
@@ -702,7 +710,7 @@ class FreeDive(Features):
         mode = core.next_bar_mode(self.bar_mode)
         if mode == "drive" and not self.drive_consent:
             mode = core.next_bar_mode(mode)
-            self.bar_error = "Tela toda: aceite os termos na janela do FreeDive para usar."
+            self.bar_error = tr("Tela toda: aceite os termos na janela do FreeDive para usar.")
         else:
             self.bar_error = ""
         self.bar_mode = mode
@@ -733,7 +741,7 @@ class FreeDive(Features):
             else:
                 self.start_run(text, self.bar_mode, None, from_live=True)
         except core.ConsentNeeded:
-            self.bar_error = "Aceite os termos do Tela toda na janela do FreeDive primeiro."
+            self.bar_error = tr("Aceite os termos do Tela toda na janela do FreeDive primeiro.")
         except core.RequestError as e:
             self.bar_error = str(e)
         self.bump()
@@ -749,14 +757,14 @@ class FreeDive(Features):
         with self.lock:
             core.save_settings(SETTINGS, self.settings)
         self.close_bar()
-        self.bubble.agent("Desligado. Ctrl+Espaço abre a barra; Ctrl+Shift+Espaço liga a voz.")
+        self.bubble.agent(tr("Desligado. Ctrl+Espaço abre a barra; Ctrl+Shift+Espaço liga a voz."))
 
     def chat(self, text: str) -> None:
         """A question or a remark while a request runs ("o que você acha?"):
         answered in words, on the side, by a second session that only looks
         (dry run), knowing the request and its steps. The request goes on."""
         if self.chat_busy:
-            self.bubble.agent("Ainda pensando na sua pergunta anterior…")
+            self.bubble.agent(tr("Ainda pensando na sua pergunta anterior…"))
             return
         self.chat_busy = True
         threading.Thread(target=self._chat_work, args=(text,), daemon=True, name="chat").start()
@@ -766,21 +774,22 @@ class FreeDive(Features):
 
         try:
             self.bubble.user(text)
-            self.bubble.agent("Pensando na sua pergunta…")
+            self.bubble.agent(tr("Pensando na sua pergunta…"))
             self.bump()
             run = self.runs[-1] if self.runs else None
             doing = ""
             if run is not None and run.status == "running":
                 acts = [t for k, t in run.steps if k == "act"][-6:]
-                doing = (f"Tarefa em andamento (siga sem interromper): {run.text}\n"
-                         + (f"Passos até agora: {'; '.join(acts)}" if acts else "Ainda planejando."))
+                doing = (tr("Tarefa em andamento (siga sem interromper): {what}\n", what=run.text)
+                         + (tr("Passos até agora: {v}", v='; '.join(acts)) if acts else tr("Ainda planejando.")))
             memory = core.memory_text(self.settings, skip=text, conversation="\n\n".join(
                 p for p in (core.conversation_text(self.convo, time.time()), doing) if p))
             CHAT_MEMORY.parent.mkdir(parents=True, exist_ok=True)
             CHAT_MEMORY.write_text(memory, encoding="utf-8")
-            task = (f"{text}\n\n(O usuário fala com você enquanto a tarefa acima continua. Responda em palavras, "
-                    "curto e direto, como numa conversa: opinião, sugestão ou explicação. Use say e depois done. "
-                    "Não aja na tela e não planeje cliques.)")
+            task = (tr("{what}\n\n(O usuário fala com você enquanto a tarefa acima continua. Responda "
+                      "em palavras, curto e direto, como numa conversa: opinião, sugestão ou "
+                      "explicação. Use say e depois done. Não aja na tela e não planeje cliques.)",
+                      what=text))
             cmd = core.client_command(str(CLIENT), self.brain.port, task, "dry-run", None, 90,
                                       memory_file=str(CHAT_MEMORY))
             proc = subprocess.run(cmd, capture_output=True, env=core.client_env(dict(os.environ), "dry-run", "balanced"),
@@ -796,11 +805,11 @@ class FreeDive(Features):
                 reply = " ".join(says[-2:]) if says else (dones[-1] if dones else "")
             if not reply:
                 o = core.parse_client(out, proc.stderr.decode("utf-8", "replace"), proc.returncode)
-                reply = " ".join(o.said) or o.error or "Não consegui responder agora."
+                reply = " ".join(o.said) or o.error or tr("Não consegui responder agora.")
             self.convo = (self.convo + [{"ask": text, "did": "", "reply": reply, "at": time.time()}])[-12:]
             self.bubble.agent(reply)
         except (OSError, subprocess.SubprocessError, core.RequestError) as e:
-            self.bubble.agent(f"Não consegui responder: {e}")
+            self.bubble.agent(tr("Não consegui responder: {e}", e=e))
         finally:
             self.chat_busy = False
             self.bump()
@@ -841,27 +850,29 @@ class FreeDive(Features):
     def apply_settings(self, body: dict) -> str | None:
         """Save the settings; returns a saved key's SHA-256 fingerprint (8 hex), for the one-time notice."""
         if self.running():
-            raise core.RequestError("Espere o pedido atual terminar para mudar as configurações.")
+            raise core.RequestError(tr("Espere o pedido atual terminar para mudar as configurações."))
         self.live.stop()  # the brain restarts below: the live session would end anyway
         provider = body.get("provider")
         if provider not in core.PROVIDERS:
-            raise core.RequestError("Escolha um modelo.")
+            raise core.RequestError(tr("Escolha um modelo."))
         hotkey = str(body.get("hotkey") or "ctrl+space").lower()
         try:
             osapi.parse_hotkey(hotkey)
         except ValueError as e:
-            raise core.RequestError(f"Atalho: {e}") from None
+            raise core.RequestError(tr("Atalho: {e}", e=e)) from None
         voice_hotkey = str(body.get("voice_hotkey") or self.settings.voice_hotkey).lower()
         try:
             osapi.parse_hotkey(voice_hotkey)
         except ValueError as e:
-            raise core.RequestError(f"Atalho da voz: {e}") from None
+            raise core.RequestError(tr("Atalho da voz: {e}", e=e)) from None
         if voice_hotkey == hotkey:
-            raise core.RequestError("O atalho da voz precisa ser diferente do atalho da barra.")
+            raise core.RequestError(tr("O atalho da voz precisa ser diferente do atalho da barra."))
         model = str(body.get("model") or "").strip()
         if len(model) > 200 or any(c.isspace() for c in model):
-            raise core.RequestError("O nome do modelo não pode ter espaços.")
-        language = body.get("language") if body.get("language") in LANGUAGES else "pt-BR"
+            raise core.RequestError(tr("O nome do modelo não pode ter espaços."))
+        language = body.get("language") if body.get("language") in LANGUAGES else self.settings.language
+        ui_language = body.get("ui_language") if body.get("ui_language") in i18n.UI_LANGUAGES \
+            else self.settings.ui_language
         try:
             seconds = max(10, min(3600, int(body.get("seconds") or core.DEFAULT_TASK_SECONDS)))
         except (TypeError, ValueError):
@@ -875,7 +886,7 @@ class FreeDive(Features):
         elif env and isinstance(key, str) and key.strip():
             key = key.strip()
             if len(key) > 500 or any(c.isspace() for c in key):
-                raise core.RequestError("Essa chave não parece válida.")
+                raise core.RequestError(tr("Essa chave não parece válida."))
             osapi.cred_write(core.CREDENTIAL_PREFIX + env, key)
             self.keys[env] = key
             saved_fp = hashlib.sha256(key.encode()).hexdigest()[:8]
@@ -897,7 +908,7 @@ class FreeDive(Features):
             except (TypeError, ValueError):
                 frame_width = self.settings.frame_width
             if not 640 <= frame_width <= 1920:
-                raise core.RequestError("A largura da imagem vai de 640 a 1920.")
+                raise core.RequestError(tr("A largura da imagem vai de 640 a 1920."))
             shield = body.get("shield") is not False if "shield" in body else self.settings.shield
             plan_fallback = body.get("plan_fallback") is not False if "plan_fallback" in body else self.settings.plan_fallback
             voice = {
@@ -912,12 +923,14 @@ class FreeDive(Features):
                 "voice_name": str(body.get("voice_name") or "")[:200] if "voice_name" in body else self.settings.voice_name,
             }
             self.settings = dataclasses.replace(self.settings, provider=provider, model=model, language=language,
+                                                ui_language=ui_language,
                                                 hotkey=hotkey, voice_hotkey=voice_hotkey, seconds=seconds, theme=theme, effort=effort,
                                                 live_provider=live_provider, bubble=bubble, action_speed=speed,
                                                 fast_steps=fast_steps, screen_elements=screen_elements,
                                                 think_first=think_first, frame_width=frame_width, shield=shield,
                                                 plan_fallback=plan_fallback, **voice)
             core.save_settings(SETTINGS, self.settings)
+            i18n.set_language(ui_language)
         self.bubble.set_enabled(bubble)
         if hotkey_changed:
             self.start_hotkey()
@@ -936,17 +949,17 @@ class FreeDive(Features):
                 s.memory_on = body.get("on") is True
             elif action == "add":
                 if not s.add_note(str(body.get("text") or "")):
-                    raise core.RequestError("Escreva o que o FreeDive deve lembrar.")
+                    raise core.RequestError(tr("Escreva o que o FreeDive deve lembrar."))
             elif action == "delete":
                 i = body.get("index")
                 if not (isinstance(i, int) and 0 <= i < len(s.memory_notes)):
-                    raise core.RequestError("Essa anotação não existe mais.")
+                    raise core.RequestError(tr("Essa anotação não existe mais."))
                 del s.memory_notes[i]
             elif action == "clear":
                 s.memory_notes, s.history = [], []
                 MEMORY_FILE.unlink(missing_ok=True)
             else:
-                raise core.RequestError("Ação desconhecida.")
+                raise core.RequestError(tr("Ação desconhecida."))
             core.save_settings(SETTINGS, s)
         self.bump()
 
@@ -1029,9 +1042,10 @@ def main() -> None:
 
     edge = launch_window(fd)
     if edge is None:
-        message_box("O FreeDive usa o Microsoft Edge para a janela, e ele não foi encontrado." if sys.platform == "win32"
-                    else "O FreeDive abre a janela num navegador Chromium (Chromium, Google Chrome, Edge ou Brave), "
-                         "e nenhum foi encontrado. Instale um deles e abra o FreeDive de novo.")
+        message_box(tr("O FreeDive usa o Microsoft Edge para a janela, e ele não foi encontrado.") if sys.platform == "win32"
+                    else tr("O FreeDive abre a janela num navegador Chromium (Chromium, Google Chrome, "
+                           "Edge ou Brave), e nenhum foi encontrado. Instale um deles e abra o FreeDive "
+                           "de novo."))
         fd.shutdown()
         return
     # Live while the window is: Edge's own process, or its window if Edge

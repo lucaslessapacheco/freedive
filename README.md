@@ -191,7 +191,9 @@ flowchart LR
   need an explicit Yes. Esc twice stops everything. See [Safety](#safety).
 - **Any number of monitors.** It sees the monitor of the active window and follows the app it
   brings forward. An app already open is brought forward, never started twice.
-- **Memory.** "Lembra que eu uso o Chrome" becomes a note, kept on your PC, sent as context.
+- **English or Portuguese.** The window, the bar and the replies follow the system's language, or the
+  one you pick in Settings. You can ask in any language either way.
+- **Memory.** "Remember that I use Chrome" becomes a note, kept on your PC, sent as context.
 - **Live mode.** Always listening: on your plan (each sentence becomes a request), or with Gemini
   Live or OpenAI Realtime and a key.
 - **Keys stay safe.** In Windows Credential Manager, encrypted by Windows; the window only ever
@@ -377,16 +379,16 @@ The Whole screen runs were measured before the companion's flight; each click no
 
 | | FreeDive | OpenAI Skydive | Opensky |
 |---|---|---|---|
-| Platform | Windows 10 and 11, Linux (beta) | macOS 26 or later only | macOS, Windows, Linux |
+| Platform | Windows 10 and 11, Linux (beta) | macOS 26 or later, Windows 10 and 11 (since December 18) | macOS, Windows, Linux |
 | Model | your ChatGPT or Claude plan, any API key, or local (Ollama) | OpenAI | your ChatGPT plan, API keys, or a local model |
-| Needs | a ChatGPT or Claude plan you already have, or a key | ChatGPT Pro, or a Business Premium seat | a ChatGPT plan, a key, or nothing (local) |
+| Needs | a ChatGPT or Claude plan you already have, or a key | ChatGPT Pro or Business Premium, with a weekly limit of hours (Plus and Business Standard: a trial until January 2) | a ChatGPT plan, a key, or nothing (local) |
 | Your voice | turned into text on your PC | streamed as audio to OpenAI's model | turned into text on your computer (Mac, Windows); live mode sends it |
 | Private data on screen | ID numbers, cards and balances covered before the screen leaves your PC | OpenAI says it does not keep the images | with the local model, nothing leaves |
 | Without the AI | instant commands, scheduled routines, numbers on buttons | not stated | built-in commands run on the computer |
 | Open source | yes, MIT | no | yes, MIT |
 | Opens with | Ctrl+Space, a bar at the top | Control+Space, a panel at the top | |
 
-Details as of December 2026, from OpenAI's help center and the
+Details as of December 2026, from [OpenAI's Skydive page](https://openai.com/index/meet-skydive/) and the
 [Opensky README](https://github.com/saadkamal/opensky). FreeDive is not affiliated with either. On a Mac,
 Opensky is a good pick: FreeDive does not run there yet.
 
@@ -429,7 +431,7 @@ brings an app forward on another monitor, the next screenshot follows it.
 - A signed installer (today's FreeDive-Setup.exe is not signed yet).
 - Pause and resume after a takeover, as Skydive does when you stop moving the pointer.
 - Custom instructions in Settings ("use Outlook for email").
-- More languages for the interface (it speaks Portuguese today; requests work in any language).
+- More languages for the interface (English and Portuguese today; requests work in any language).
 
 ## Development
 

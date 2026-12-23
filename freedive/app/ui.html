@@ -317,6 +317,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
 
   <p class="label">Preferências</p>
   <div class="group">
+   <div class="fld"><label for="s-ui">Idioma do FreeDive</label><select id="s-ui"><option value="auto">Igual ao sistema</option><option value="pt-BR">Português</option><option value="en">English</option></select></div>
    <div class="fld"><label for="s-lang">Idioma dos pedidos</label><select id="s-lang"><option value="pt-BR">Português (Brasil)</option><option value="auto">Detectar</option><option value="en">Inglês</option><option value="es">Espanhol</option></select></div>
    <div class="fld"><div class="line"><span class="grow">Companheiro na tela</span><label class="sw"><input type="checkbox" role="switch" id="s-bubble" aria-label="Companheiro na tela"><i></i></label></div><small>O ponteiro do FreeDive fica ao lado do seu e mostra o que ele está fazendo: ouvindo, pensando, trabalhando, pronto. No Tela toda ele voa até onde vai clicar. O modelo não o vê.</small></div>
    <div class="fld"><div class="line"><span class="grow">Trocar de plano quando o limite acabar</span><label class="sw"><input type="checkbox" role="switch" id="s-fallback" aria-label="Trocar de plano quando o limite acabar"><i></i></label></div><small>Se você está logado no ChatGPT e no Claude, quando o limite de um acaba no meio de um pedido, o FreeDive continua pelo outro.</small></div>
@@ -362,6 +363,24 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
 
 <script>
 {
+ // The page is written in Portuguese; EN is lang_en.json when the interface is in English (app_window.py).
+ const EN = /*EN*/null;
+ // L('texto') or L`Baixando: ${n}%` (looked up as "Baixando: {0}%").
+ const L = (s, ...v) => {
+  const k = typeof s === 'string' ? s : s.reduce((a, p, i) => a + '{' + (i - 1) + '}' + p);
+  const out = (EN && EN[k]) || k;
+  return v.length ? out.replace(/\{(\d)\}/g, (_, i) => v[i]) : out;
+ };
+ if (EN) {
+  document.documentElement.lang = 'en';
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) {
+   const k = n.data.trim();
+   if (k && EN[k] && !/^(SCRIPT|STYLE)$/.test(n.parentNode.nodeName)) n.data = n.data.replace(k, () => EN[k]);
+  }
+  for (const at of ['title', 'aria-label', 'placeholder'])
+   for (const n of document.body.querySelectorAll('[' + at + ']')) { const k = n.getAttribute(at); if (EN[k]) n.setAttribute(at, EN[k]); }
+ }
  const T = new URLSearchParams(location.search).get('t') || sessionStorage.getItem('fd-t') || '';
  try { sessionStorage.setItem('fd-t', T); history.replaceState(null, '', '/'); } catch {}
  const $ = id => document.getElementById(id);
@@ -369,44 +388,44 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
  const api = async (path, body) => {
   const r = await fetch('/api/' + path, {method: body ? 'POST' : 'GET', headers: {'X-FD': T, 'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : undefined});
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(j.error || 'Algo deu errado.'); e.consent = j.consent; throw e; }
+  if (!r.ok) { const e = new Error(j.error || L('Algo deu errado.')); e.consent = j.consent; throw e; }
   return j;
  };
  let S = null, v = -1, mode = 'dry-run', clearKey = false;
  const HINTS = {
-  'dry-run': '<b>Simulação</b>: mostra o plano, sem clicar em nada.',
-  'background': '<b>No app</b>: age só no app escolhido, sem mexer no seu mouse.',
-  'drive': '<b>Tela toda</b>: usa seu teclado e mouse de verdade. Mexer no mouse pausa, Esc duas vezes para.',
-  'guide': '<b>Guia</b>: explica e aponta, nunca age.'
+  'dry-run': L('<b>Simulação</b>: mostra o plano, sem clicar em nada.'),
+  'background': L('<b>No app</b>: age só no app escolhido, sem mexer no seu mouse.'),
+  'drive': L('<b>Tela toda</b>: usa seu teclado e mouse de verdade. Mexer no mouse pausa, Esc duas vezes para.'),
+  'guide': L('<b>Guia</b>: explica e aponta, nunca age.')
  };
  const IDEAS = [
-  ['Abre o Bloco de Notas e escreve uma lista de compras', 'Simulação, tela inteira'],
-  ['Me mostra onde fica o modo escuro nas configurações', 'Guia'],
-  ['Organiza minha área de trabalho por tipo de arquivo', 'Simulação, tela inteira']
+  [L('Abre o Bloco de Notas e escreve uma lista de compras'), L('Simulação, tela inteira')],
+  [L('Me mostra onde fica o modo escuro nas configurações'), L('Guia')],
+  [L('Organiza minha área de trabalho por tipo de arquivo'), L('Simulação, tela inteira')]
  ];
  // First use: three steps that tick themselves off; gone after the first request (the empty screen goes).
  const startHTML = () => {
   const acc = id => ((S.providers || []).find(p => p.id === id) || {}).account || '';
   const gpt = acc('chatgpt'), cl = acc('claude-code');
-  const plan = gpt === 'conectado' || cl === 'conectado';
+  const plan = gpt === L('conectado') || cl === L('conectado');
   const voice = S.voice && S.voice.ready;
   const step = (ok, n, title, text, btn) => `<li class="${ok ? 'ok' : ''}"><span class="n">${ok ? '✓' : n}</span><b>${title}</b><small>${text}${btn ? `<br>${btn}` : ''}</small></li>`;
-  return step(plan, 1, 'Conecte o seu plano', plan
-     ? `ChatGPT: ${esc(gpt || 'não encontrado')} · Claude: ${esc(cl || 'não encontrado')}.`
-     : 'Instale o Codex (ChatGPT) ou o Claude Code e entre com a sua conta. No terminal: <kbd>codex login</kbd> ou <kbd>claude</kbd>.',
-     plan ? '' : '<button type="button" data-start="settings">Abrir configurações</button>')
-   + step(voice, 2, 'Fale com ele', voice
-     ? 'Aperte <kbd>Ctrl</kbd>+<kbd>Espaço</kbd> e diga “rola pra baixo”: comandos assim rodam na hora.'
-     : 'Baixe a voz que roda no seu PC em Configurações &gt; Voz. Enquanto isso, dá para escrever.',
-     voice ? '' : '<button type="button" data-start="settings">Configurar a voz</button>')
-   + step(false, 3, 'Faça um teste seguro', 'Em Simulação ele mostra o que faria, sem tocar em nada.',
-     '<button type="button" data-start="try">Testar agora</button>');
+  return step(plan, 1, L('Conecte o seu plano'), plan
+     ? `ChatGPT: ${esc(gpt || L('não encontrado'))} · Claude: ${esc(cl || L('não encontrado'))}.`
+     : L('Instale o Codex (ChatGPT) ou o Claude Code e entre com a sua conta. No terminal: <kbd>codex login</kbd> ou <kbd>claude</kbd>.'),
+     plan ? '' : '<button type="button" data-start="settings">' + L('Abrir configurações') + '</button>')
+   + step(voice, 2, L('Fale com ele'), voice
+     ? L('Aperte <kbd>Ctrl</kbd>+<kbd>Espaço</kbd> e diga “rola pra baixo”: comandos assim rodam na hora.')
+     : L('Baixe a voz que roda no seu PC em Configurações &gt; Voz. Enquanto isso, dá para escrever.'),
+     voice ? '' : '<button type="button" data-start="settings">' + L('Configurar a voz') + '</button>')
+   + step(false, 3, L('Faça um teste seguro'), L('Em Simulação ele mostra o que faria, sem tocar em nada.'),
+     '<button type="button" data-start="try">' + L('Testar agora') + '</button>');
  };
  document.addEventListener('click', async e => {
   const b = e.target.closest && e.target.closest('[data-start]');
   if (!b) return;
   if (b.dataset.start === 'settings') $('open-settings').click();
-  else { try { await api('run', {text: 'Abre o Bloco de Notas e escreve oi', mode: 'dry-run'}); } catch (err) { toast(err.message || String(err)); } }
+  else { try { await api('run', {text: L('Abre o Bloco de Notas e escreve oi'), mode: 'dry-run'}); } catch (err) { toast(err.message || String(err)); } }
  });
  $('ideas').innerHTML = IDEAS.map(([q, m]) => `<button type="button" data-q="${esc(q)}">${esc(q)}<span>${esc(m)}</span></button>`).join('');
 
@@ -416,7 +435,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   const busy = S && S.running;
   $('send').disabled = !busy && (!$('ask').value.trim() || !S || S.brain.state !== 'ready');
   $('send').classList.toggle('stop', !!busy);
-  $('send').title = busy ? 'Parar' : 'Mergulhar (Enter)';
+  $('send').title = busy ? L('Parar') : L('Mergulhar (Enter)');
   $('send').innerHTML = busy ? '<svg><use href="#i-stop"/></svg>' : '<svg><use href="#i-arrow-up"/></svg>';
  };
  const setMode = m => {
@@ -426,24 +445,24 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   $('app-box').hidden = m !== 'background';
   if (m !== 'background') $('app').value = '';
   else loadApps();
-  $('hint').innerHTML = HINTS[m] + (m === 'background' && !$('app').value ? ' Escolha o app abaixo.' : '');
+  $('hint').innerHTML = HINTS[m] + (m === 'background' && !$('app').value ? L(' Escolha o app abaixo.') : '');
  };
 
- const BADGE = {starting: ['wait', 'Iniciando'], ready: ['ready', 'Pronto'], error: ['bad', 'Erro'], nokey: ['bad', 'Configurar'], busy: ['busy', 'Trabalhando']};
- const MODE_NAME = {'dry-run': 'Simulação', background: 'No app', drive: 'Tela toda', guide: 'Guia'};
+ const BADGE = {starting: ['wait', L('Iniciando')], ready: ['ready', L('Pronto')], error: ['bad', L('Erro')], nokey: ['bad', L('Configurar')], busy: ['busy', L('Trabalhando')]};
+ const MODE_NAME = {'dry-run': L('Simulação'), background: L('No app'), drive: L('Tela toda'), guide: L('Guia')};
  const runHTML = r => {
   const steps = r.steps.map((s, i) => {
    const last = r.status === 'running' && i === r.steps.length - 1 && s[0] === 'act';
    return `<div class="st ${s[0]}${last ? ' now' : ''}">${esc(s[1])}</div>`;
   }).join('');
   const end = r.status === 'running'
-   ? `<div class="end"><span class="dots"><i></i><i></i><i></i></span>${r.steps.length ? 'Trabalhando' : 'Olhando a tela'}</div>`
+   ? `<div class="end"><span class="dots"><i></i><i></i><i></i></span>${r.steps.length ? L('Trabalhando') : L('Olhando a tela')}</div>`
    : `<div class="end ${r.status === 'done' ? 'ok' : 'bad'}"><b>${esc(r.title)}</b>${r.detail ? ' · ' + esc(r.detail) : ''}</div>`;
   const shots = r.shots && r.shots.length && /^\d+$/.test(r.shot || '')
-   ? `<button type="button" class="shotbtn" data-shot="${r.shot}" data-w="${r.shots.filter(w => w === 'before' || w === 'after').join(',')}">Antes e depois</button>` : '';
+   ? `<button type="button" class="shotbtn" data-shot="${r.shot}" data-w="${r.shots.filter(w => w === 'before' || w === 'after').join(',')}">${L('Antes e depois')}</button>` : '';
   const times = r.status !== 'running' && r.timings && r.timings.length
-   ? `<details class="times"><summary>Tempos</summary><dl>${r.timings.map(t => `<dt>${esc(t[0])}</dt><dd>${esc(t[1])}</dd>`).join('')}</dl></details>` : '';
-  return `<article class="run"><div class="q">${esc(r.text)}</div><div class="meta"><span class="chip ${r.mode === 'dry-run' ? 'sim' : ''}">${esc(MODE_NAME[r.mode] || r.mode)}</span>${r.app ? `<span class="chip">só em ${esc(r.app)}</span>` : ''}</div>${steps ? `<div class="steps">${steps}</div>` : ''}${end}${shots || times ? `<div class="runfoot">${shots}${times}</div>` : ''}</article>`;
+   ? `<details class="times"><summary>${L('Tempos')}</summary><dl>${r.timings.map(t => `<dt>${esc(t[0])}</dt><dd>${esc(t[1])}</dd>`).join('')}</dl></details>` : '';
+  return `<article class="run"><div class="q">${esc(r.text)}</div><div class="meta"><span class="chip ${r.mode === 'dry-run' ? 'sim' : ''}">${esc(MODE_NAME[r.mode] || r.mode)}</span>${r.app ? `<span class="chip">${L`só em ${esc(r.app)}`}</span>` : ''}</div>${steps ? `<div class="steps">${steps}</div>` : ''}${end}${shots || times ? `<div class="runfoot">${shots}${times}</div>` : ''}</article>`;
  };
 
  // Before and after: the pictures stay on this PC; fetched with the window's token, shown as data URLs.
@@ -459,8 +478,8 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   const btn = e.target.closest && e.target.closest('.shotbtn[data-shot]');
   if (!btn) return;
   const box = document.createElement('div');
-  box.className = 'shotbox'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'Antes e depois');
-  box.innerHTML = '<div class="pair"></div><button type="button" class="close">Fechar</button>';
+  box.className = 'shotbox'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', L('Antes e depois'));
+  box.innerHTML = '<div class="pair"></div><button type="button" class="close">' + L('Fechar') + '</button>';
   const close = () => { box.remove(); btn.focus(); };
   box.querySelector('.close').onclick = close;
   box.addEventListener('keydown', k => { if (k.key === 'Escape') close(); });
@@ -470,7 +489,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
    const url = await shotURL(btn.dataset.shot, w);
    if (!url) continue;
    const fig = document.createElement('figure');
-   fig.innerHTML = `<figcaption>${w === 'before' ? 'Antes' : 'Depois'}</figcaption><img alt="A tela ${w === 'before' ? 'antes' : 'depois'} do pedido">`;
+   fig.innerHTML = `<figcaption>${w === 'before' ? L('Antes') : L('Depois')}</figcaption><img alt="${w === 'before' ? L('A tela antes do pedido') : L('A tela depois do pedido')}">`;
    fig.querySelector('img').src = url;
    box.querySelector('.pair').appendChild(fig);
   }
@@ -503,7 +522,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   clearInterval(askTimer);
   const tick = () => { const left = Math.max(0, Math.round(a.deadline - Date.now() / 1000)); $('a-left').textContent = left; if (!left) { $('ask-box').hidden = true; clearInterval(askTimer); } };
   tick(); askTimer = setInterval(tick, 500);
-  if (S.voice && S.voice.speak) say('Posso fazer isto? ' + a.summary);
+  if (S.voice && S.voice.speak) say(L('Posso fazer isto? ') + a.summary);
  };
  const answerAsk = approved => {
   const id = askShown; if (!id) return;
@@ -518,9 +537,9 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   const m = S.memory || {on: true, notes: [], recent: 0};
   $('m-on').checked = m.on;
   $('m-notes').innerHTML = m.notes.length
-   ? m.notes.map((n, i) => `<li class="line" style="gap:8px"><span class="grow">${esc(n)}</span><button class="btn sec" type="button" data-forget="${i}" aria-label="Esquecer">×</button></li>`).join('')
-   : '<li><small>Nada anotado ainda.</small></li>';
-  $('m-recent').textContent = m.recent ? `E os ${m.recent} pedidos mais recentes.` : '';
+   ? m.notes.map((n, i) => `<li class="line" style="gap:8px"><span class="grow">${esc(n)}</span><button class="btn sec" type="button" data-forget="${i}" aria-label="${L('Esquecer')}">×</button></li>`).join('')
+   : '<li><small>' + L('Nada anotado ainda.') + '</small></li>';
+  $('m-recent').textContent = m.recent ? L`E os ${m.recent} pedidos mais recentes.` : '';
  }
  const memory = body => api('memory', body).then(() => { v = -1; }).catch(e => toast(e.message));
  $('m-on').addEventListener('change', () => memory({action: 'on', on: $('m-on').checked}));
@@ -540,11 +559,11 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   const feed = $('feed'), atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
   const runs = S.runs.map(runHTML).join('');
   const updateCard = () => {
-   if (S.update && S.update.version) return `<article class="run upd"><div class="end ok"><b>FreeDive ${esc(S.update.version)} disponível</b></div><div style="font-size:13px;color:var(--muted)">Você tem a ${esc(S.update.current || '')}. Baixe o instalador e abra: ele atualiza mantendo as suas configurações.</div><a class="shotbtn" href="${esc(S.update.url)}" target="_blank" rel="noopener noreferrer">Ver e baixar</a></article>`;
-   if (S.update_check === 'ask' && S.runs.length) return `<article class="run upd"><div class="end"><b>Avisar quando sair versão nova?</b></div><div style="font-size:13px;color:var(--muted)">Uma vez por dia o FreeDive consulta a página de versões no GitHub. Nada do seu PC é enviado, e nada é baixado sem você.</div><div style="display:flex;gap:8px"><button type="button" class="shotbtn" data-upd="on">Sim, avisar</button><button type="button" class="shotbtn" data-upd="off">Não</button></div></article>`;
+   if (S.update && S.update.version) return `<article class="run upd"><div class="end ok"><b>${L`FreeDive ${esc(S.update.version)} disponível`}</b></div><div style="font-size:13px;color:var(--muted)">${L`Você tem a ${esc(S.update.current || '')}. Baixe o instalador e abra: ele atualiza mantendo as suas configurações.`}</div><a class="shotbtn" href="${esc(S.update.url)}" target="_blank" rel="noopener noreferrer">${L('Ver e baixar')}</a></article>`;
+   if (S.update_check === 'ask' && S.runs.length) return `<article class="run upd"><div class="end"><b>${L('Avisar quando sair versão nova?')}</b></div><div style="font-size:13px;color:var(--muted)">${L('Uma vez por dia o FreeDive consulta a página de versões no GitHub. Nada do seu PC é enviado, e nada é baixado sem você.')}</div><div style="display:flex;gap:8px"><button type="button" class="shotbtn" data-upd="on">${L('Sim, avisar')}</button><button type="button" class="shotbtn" data-upd="off">${L('Não')}</button></div></article>`;
    return '';
   };
-  const notice = (S.brain.state === 'nokey' || S.brain.state === 'error') && S.brain.message ? `<article class="run"><div class="end bad"><b>${esc(S.brain.state === 'nokey' ? 'Falta configurar o modelo' : 'Atenção')}</b></div><div style="font-size:13px;color:var(--muted)">${esc(S.brain.message)}</div></article>` : '';
+  const notice = (S.brain.state === 'nokey' || S.brain.state === 'error') && S.brain.message ? `<article class="run"><div class="end bad"><b>${esc(S.brain.state === 'nokey' ? L('Falta configurar o modelo') : L('Atenção'))}</b></div><div style="font-size:13px;color:var(--muted)">${esc(S.brain.message)}</div></article>` : '';
   $('empty').style.display = S.runs.length || notice || S.live.log.length ? 'none' : '';
   if (!S.runs.length) $('start').innerHTML = startHTML();
   [...feed.querySelectorAll('.run')].forEach(n => n.remove());
@@ -554,8 +573,8 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   drawMemory();
   if (atEnd || S.running) feed.scrollTop = feed.scrollHeight;
   const vs = S.voice;
-  if (vs && vs.installing) showBanner(`Baixando a voz local: <b>${Math.round(vs.progress * 100)}%</b>. Pode continuar usando o FreeDive.`);
-  else if (vs && wasInstalling) showBanner(vs.error ? 'O download da voz falhou: ' + esc(vs.error) : 'Voz local pronta. Aperte <b>Ctrl+Espaço</b> para abrir a barra e fale, ou clique no microfone.');
+  if (vs && vs.installing) showBanner(L`Baixando a voz local: <b>${Math.round(vs.progress * 100)}%</b>. Pode continuar usando o FreeDive.`);
+  else if (vs && wasInstalling) showBanner(vs.error ? L('O download da voz falhou: ') + esc(vs.error) : L('Voz local pronta. Aperte <b>Ctrl+Espaço</b> para abrir a barra e fale, ou clique no microfone.'));
   wasInstalling = !!(vs && vs.installing);
   if ($('settings').classList.contains('open')) fillVoiceStatus();
   syncSend();
@@ -579,7 +598,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   try {
    const {apps} = await api('apps');
    const cur = $('app').value;
-   $('app').innerHTML = '<option value="">Escolha o app…</option>' + apps.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
+   $('app').innerHTML = '<option value="">' + L('Escolha o app…') + '</option>' + apps.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
    if (apps.includes(cur)) $('app').value = cur;
   } catch {}
  };
@@ -616,7 +635,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   if (!vs) return;
   const get = vs.engine === 'local' && vs.runtime && !vs.installed;
   const mb = (vs.models.find(m => m.id === vs.model) || {}).mb;
-  showBanner(esc(vs.problem) + (get ? ` <button class="act" id="banner-get" type="button">Baixar agora (${mb} MB)</button>` : ''));
+  showBanner(esc(vs.problem) + (get ? ` <button class="act" id="banner-get" type="button">${L`Baixar agora (${mb} MB)`}</button>` : ''));
   if (get) $('banner-get').addEventListener('click', () => api('voice/install', {model: vs.model}).catch(e => toast(e.message)));
  };
  const startRec = async fromHotkey => {
@@ -637,12 +656,12 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
    src.connect(node); node.connect(ctx.destination);
    rec = r;
    mic.classList.add('rec');
-   $('hint').innerHTML = fromHotkey ? '<b>Ouvindo…</b> solte o atalho para terminar.' : '<b>Ouvindo…</b> clique no microfone para terminar.';
+   $('hint').innerHTML = fromHotkey ? L('<b>Ouvindo…</b> solte o atalho para terminar.') : L('<b>Ouvindo…</b> clique no microfone para terminar.');
    if (fromHotkey && !talkHold) stopRec(null);  // the shortcut came up while the microphone opened
   } catch (e) {
    toast(e && e.name === 'NotAllowedError'
-    ? 'O microfone está bloqueado. Libere em Configurações do Windows > Privacidade > Microfone.'
-    : 'Não consegui abrir o microfone.');
+    ? L('O microfone está bloqueado. Libere em Configurações do Windows > Privacidade > Microfone.')
+    : L('Não consegui abrir o microfone.'));
   }
  };
  // send: true sends the request, false leaves the text in the box, null drops the recording.
@@ -658,13 +677,13 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   let o = 0; for (const c of r.chunks) { all.set(c, o); o += c.length; }
   const pcm = resample(all, r.rate, 16000), i16 = new Int16Array(pcm.length);
   for (let i = 0; i < pcm.length; i++) { const x = Math.max(-1, Math.min(1, pcm[i])); i16[i] = x < 0 ? x * 32768 : x * 32767; }
-  mic.classList.add('busy'); $('hint').innerHTML = '<b>Transcrevendo…</b>';
+  mic.classList.add('busy'); $('hint').innerHTML = L('<b>Transcrevendo…</b>');
   try {
    const res = await fetch('/api/voice', {method: 'POST', headers: {'X-FD': T, 'Content-Type': 'application/octet-stream'}, body: i16.buffer});
    const j = await res.json().catch(() => ({}));
-   if (!res.ok) throw new Error(j.error || 'Não consegui transcrever.');
+   if (!res.ok) throw new Error(j.error || L('Não consegui transcrever.'));
    const text = (j.text || '').trim();
-   if (!text) { toast('Não entendi nada. Tente de novo, mais perto do microfone.'); return; }
+   if (!text) { toast(L('Não entendi nada. Tente de novo, mais perto do microfone.')); return; }
    const a = $('ask');
    a.value = a.value.trim() ? a.value.trim() + ' ' + text : text; grow();
    if (send) submit(); else a.focus();
@@ -693,7 +712,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
  const liveBars = [...$('wave').children];
  const startLive = async () => {
   if (mode === 'drive' && !(S && S.drive_consent)) { askConsent(startLive); return; }
-  if (mode === 'background' && !$('app').value) { toast('No modo No app, escolha o app antes de ligar o ao vivo.'); return; }
+  if (mode === 'background' && !$('app').value) { toast(L('No modo No app, escolha o app antes de ligar o ao vivo.')); return; }
   try {
    await api('live/start', {mode, app: $('app').value || null});
   } catch (e) { if (e.consent) askConsent(startLive); else showBanner(esc(e.message)); return; }
@@ -719,8 +738,8 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   } catch (e) {
    api('live/stop', {}).catch(() => {});
    toast(e && e.name === 'NotAllowedError'
-    ? 'O microfone está bloqueado. Libere em Configurações do Windows > Privacidade > Microfone.'
-    : 'Não consegui abrir o microfone.');
+    ? L('O microfone está bloqueado. Libere em Configurações do Windows > Privacidade > Microfone.')
+    : L('Não consegui abrir o microfone.'));
   }
  };
  const stopLiveMic = () => {
@@ -734,45 +753,46 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
  $('live-stop').addEventListener('click', stopLive);
  let liveSpoken = 0, liveWasOn = false;
  const renderLive = () => {
-  const L = S.live, on = L.on || L.starting;
+  const lv = S.live, on = lv.on || lv.starting;
   $('live-btn').setAttribute('aria-pressed', String(!!on));
   $('live-panel').hidden = !on;
   document.querySelector('.compose .field').hidden = !!on;
   document.querySelector('.compose .row').hidden = !!on;  // the session keeps the mode it started in
   $('hint').hidden = !!on;
   if (on) {
-   const where = (MODE_NAME[L.mode] || '') + (L.app ? ' em ' + L.app : '');
-   $('live-now').textContent = (L.starting ? 'Ligando o ao vivo…' : L.agent_active ? 'FreeDive está agindo…' : L.user_active ? 'Você está falando…' : 'Ouvindo. É só falar.') + (where ? ' · ' + where : '');
-   $('live-you').textContent = L.user_text ? '“' + L.user_text + '”' : '';
-   $('live-agent').textContent = L.agent_text || '';
+   const where = (MODE_NAME[lv.mode] || '') + (lv.app ? L(' em ') + lv.app : '');
+   $('live-now').textContent = (lv.starting ? L('Ligando o ao vivo…') : lv.agent_active ? L('FreeDive está agindo…') : lv.user_active ? L('Você está falando…') : L('Ouvindo. É só falar.')) + (where ? ' · ' + where : '');
+   $('live-you').textContent = lv.user_text ? '“' + lv.user_text + '”' : '';
+   $('live-agent').textContent = lv.agent_text || '';
   }
   if (!on && live) stopLiveMic();
-  if (liveWasOn && !on && L.error) showBanner('O ao vivo parou: ' + esc(L.error));
+  if (liveWasOn && !on && lv.error) showBanner(L('O ao vivo parou: ') + esc(lv.error));
   liveWasOn = !!on;
   // With headphones, starting to talk stops the reply being read.
-  if (L.user_active && talking && S.voice && S.voice.barge_in) speechSynthesis.cancel();
-  if (S.voice && S.voice.speak) for (const [k, t] of L.log.slice(liveSpoken)) if (k === 'agent') say(t);
-  liveSpoken = L.log.length;
+  if (lv.user_active && talking && S.voice && S.voice.barge_in) speechSynthesis.cancel();
+  if (S.voice && S.voice.speak) for (const [k, t] of lv.log.slice(liveSpoken)) if (k === 'agent') say(t);
+  liveSpoken = lv.log.length;
  };
  const liveCard = () => {
-  const L = S.live;
-  if (!L.log.length) return '';
-  const rows = L.log.map(([k, t]) => `<div class="st ${k === 'user' ? 'user' : k === 'agent' ? 'agent' : k === 'error' ? 'error' : 'act'}">${esc(k === 'user' ? '“' + t + '”' : t)}</div>`).join('');
-  return `<article class="run live-run"><div class="q">Ao vivo</div><div class="meta"><span class="chip">${esc(L.provider || '')}</span><span class="chip ${L.mode === 'dry-run' ? 'sim' : ''}">${esc(MODE_NAME[L.mode] || L.mode || '')}</span>${L.app ? `<span class="chip">só em ${esc(L.app)}</span>` : ''}</div><div class="steps">${rows}</div></article>`;
+  const lv = S.live;
+  if (!lv.log.length) return '';
+  const rows = lv.log.map(([k, t]) => `<div class="st ${k === 'user' ? 'user' : k === 'agent' ? 'agent' : k === 'error' ? 'error' : 'act'}">${esc(k === 'user' ? '“' + t + '”' : t)}</div>`).join('');
+  return `<article class="run live-run"><div class="q">${L('Ao vivo')}</div><div class="meta"><span class="chip">${esc(lv.provider || '')}</span><span class="chip ${lv.mode === 'dry-run' ? 'sim' : ''}">${esc(MODE_NAME[lv.mode] || lv.mode || '')}</span>${lv.app ? `<span class="chip">${L`só em ${esc(lv.app)}`}</span>` : ''}</div><div class="steps">${rows}</div></article>`;
  };
 
  // ---------------------------------------------------------------- spoken replies
  let voices = [];
+ const SPOKEN = EN ? 'en' : 'pt';
  const spoken = {};
  const loadVoices = () => { voices = speechSynthesis.getVoices(); };
  speechSynthesis.addEventListener('voiceschanged', loadVoices); loadVoices();
  const pickVoice = name => voices.find(x => x.name === name)
-  || voices.find(x => x.lang.toLowerCase().startsWith('pt') && x.localService)
-  || voices.find(x => x.lang.toLowerCase().startsWith('pt'));
+  || voices.find(x => x.lang.toLowerCase().startsWith(SPOKEN) && x.localService)
+  || voices.find(x => x.lang.toLowerCase().startsWith(SPOKEN));
  const say = (text, name) => {
   if (!text) return;
   const u = new SpeechSynthesisUtterance(text), vv = pickVoice(name ?? (S && S.voice ? S.voice.voice_name : ''));
-  if (vv) { u.voice = vv; u.lang = vv.lang; } else u.lang = 'pt-BR';
+  if (vv) { u.voice = vv; u.lang = vv.lang; } else u.lang = EN ? 'en-US' : 'pt-BR';
   // The mic hears this: FreeDive is told, so it doesn't take its own voice for a request.
   u.onstart = () => { if (!talking) { talking = true; api('speaking', {on: true}).catch(() => {}); } };
   u.onend = u.onerror = () => setTimeout(() => {
@@ -804,7 +824,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
  });
  $('c-no').addEventListener('click', () => {
   $('consent').hidden = true;
-  toast('Tudo bem. Nada foi feito; os termos voltam no próximo pedido em Tela toda.');
+  toast(L('Tudo bem. Nada foi feito; os termos voltam no próximo pedido em Tela toda.'));
  });
  $('modes').addEventListener('click', e => {
   const m = e.target.closest('button')?.dataset.m;
@@ -823,8 +843,8 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
  const famPick = () => S.families.find(f => f.id === document.querySelector('input[name=prov]:checked')?.value);
  const provPick = () => { const f = famPick(); return f ? famProvider(f) : null; };
  const stateOf = p => p.account
-  ? [p.account, p.account !== 'conectado']
-  : p.key_env ? (p.key_saved ? ['chave salva', false] : ['precisa de chave', true]) : ['sem chave', false];
+  ? [p.account, p.account !== L('conectado')]
+  : p.key_env ? (p.key_saved ? [L('chave salva'), false] : [L('precisa de chave'), true]) : [L('sem chave'), false];
  // The key field sits inside the chosen row when that row needs a key.
  const placeKey = () => {
   const f = famPick(), p = f ? prov(famProvider(f)) : {};
@@ -836,7 +856,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   const chosen = famPick()?.id || S.families.find(f => f.cli === S.settings.provider || f.api === S.settings.provider)?.id;
   $('provs').innerHTML = S.families.map(f => {
    const p = prov(famProvider(f)), [st, need] = stateOf(p);
-   const sw = f.cli && f.api ? `<label class="sw" title="Ligado: usa o CLI logado. Desligado: usa chave de API."><span>CLI</span><input type="checkbox" role="switch" data-fam="${esc(f.id)}" ${famMode[f.id] === 'cli' ? 'checked' : ''} aria-label="Usar o CLI logado em ${esc(f.label)}"><i></i></label>` : '';
+   const sw = f.cli && f.api ? `<label class="sw" title="${L('Ligado: usa o CLI logado. Desligado: usa chave de API.')}"><span>CLI</span><input type="checkbox" role="switch" data-fam="${esc(f.id)}" ${famMode[f.id] === 'cli' ? 'checked' : ''} aria-label="${L`Usar o CLI logado em ${esc(f.label)}`}"><i></i></label>` : '';
    return `<div class="fam" data-f="${esc(f.id)}"><label class="prov"><input type="radio" name="prov" value="${esc(f.id)}" ${f.id === chosen ? 'checked' : ''}><div class="txt"><b>${esc(f.label)}</b><span>${esc(p.hint || '')}</span><em class="state ${need ? 'need' : ''}">${esc(st)}</em></div>${sw}</label></div>`;
   }).join('');
   placeKey();
@@ -844,17 +864,17 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
  const fillProv = () => {
   const p = prov(provPick());
   if (!p.id) return;
-  $('s-model-hint').textContent = 'Escolha da lista ou digite outro. Vazio usa ' + (p.default_model || 'o padrão do CLI') + '.';
-  $('s-model').placeholder = p.default_model || 'padrão do CLI';
+  $('s-model-hint').textContent = L`Escolha da lista ou digite outro. Vazio usa ${p.default_model || L('o padrão do CLI')}.`;
+  $('s-model').placeholder = p.default_model || L('padrão do CLI');
   $('s-models').innerHTML = (p.models || []).map(m => `<option value="${esc(m)}">`).join('');
   $('effort-fld').style.display = p.effort ? '' : 'none';
   $('key-fld').style.display = p.key_env ? '' : 'none';
   placeKey();
-  $('s-key-label').textContent = 'Chave de API (' + (p.key_env || '') + ')';
+  $('s-key-label').textContent = L`Chave de API (${p.key_env || ''})`;
   $('s-key-state').textContent = p.key_saved
-   ? (clearKey ? 'Será apagada ao salvar.' : '')
-   : 'Fica criptografada no Gerenciador de Credenciais do Windows.';
-  $('s-key').placeholder = p.key_saved ? '•••••••• salva · cole outra para trocar' : 'Cole a chave aqui';
+   ? (clearKey ? L('Será apagada ao salvar.') : '')
+   : L('Fica criptografada no Gerenciador de Credenciais do Windows.');
+  $('s-key').placeholder = p.key_saved ? L('•••••••• salva · cole outra para trocar') : L('Cole a chave aqui');
   $('s-clear').style.display = p.key_saved ? '' : 'none';
  };
  const openSettings = () => {
@@ -863,7 +883,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   famMode = {};
   for (const f of S.families) {
    const cur = f.cli === S.settings.provider ? 'cli' : f.api === S.settings.provider ? 'api' : null;
-   famMode[f.id] = cur || (f.cli && prov(f.cli).account === 'conectado' ? 'cli' : f.api ? 'api' : 'cli');
+   famMode[f.id] = cur || (f.cli && prov(f.cli).account === L('conectado') ? 'cli' : f.api ? 'api' : 'cli');
   }
   $('key-home').appendChild($('key-fld'));  // out of the list before it is cleared
   $('provs').innerHTML = '';  // the choice comes from the settings, not the last time the sheet was open
@@ -872,16 +892,16 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   effort = S.settings.effort || 'low'; drawEffort();
   fillVoice();
   drawMemory();
-  $('s-live').innerHTML = S.live_providers.map(p => `<option value="${esc(p.id)}">${esc(p.label)}${p.key_saved ? '' : ' (falta a chave)'}</option>`).join('');
+  $('s-live').innerHTML = S.live_providers.map(p => `<option value="${esc(p.id)}">${esc(p.label)}${p.key_saved ? '' : L(' (falta a chave)')}</option>`).join('');
   $('s-live').value = S.settings.live_provider;
   const liveNote = () => {
    const p = S.live_providers.find(x => x.id === $('s-live').value);
    $('s-live-state').textContent = !p || !p.key_env
-    ? 'Escuta o tempo todo: a voz do PC corta cada frase e ela vai para o seu modelo, pela sua assinatura. Uns segundos por pedido.'
-    : 'Tempo real: ouve e vê a tela o tempo todo, responde em menos de 1 s. ' + (p.key_saved ? 'Chave salva.' : `Precisa da chave ${p.key_env}.`);
+    ? L('Escuta o tempo todo: a voz do PC corta cada frase e ela vai para o seu modelo, pela sua assinatura. Uns segundos por pedido.')
+    : L('Tempo real: ouve e vê a tela o tempo todo, responde em menos de 1 s. ') + (p.key_saved ? L('Chave salva.') : L`Precisa da chave ${p.key_env}.`);
   };
   liveNote(); $('s-live').onchange = liveNote;
-  $('s-lang').value = S.settings.language; $('s-theme').value = S.settings.theme || 'system';
+  $('s-ui').value = S.settings.ui_language || 'auto'; $('s-lang').value = S.settings.language; $('s-theme').value = S.settings.theme || 'system';
   $('s-bubble').checked = S.settings.bubble !== false; $('s-fast').checked = S.settings.fast_steps === true; $('s-elements').checked = S.settings.screen_elements !== false; $('s-think').checked = S.settings.think_first !== false; $('s-shield').checked = S.settings.shield !== false; $('s-fallback').checked = S.settings.plan_fallback !== false; $('s-hotkey').value = S.settings.hotkey; $('s-vhotkey').value = S.settings.voice_hotkey || 'ctrl+shift+space';
   $('s-secs').value = String(S.settings.seconds);
   $('s-speed').value = S.settings.action_speed || 'instant';
@@ -901,11 +921,11 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   $('s-vbar').hidden = !vs.installing;
   $('s-vbar').firstElementChild.style.width = Math.round(vs.progress * 100) + '%';
   $('s-vget').hidden = !local || m.installed || !!vs.installing || !vs.runtime;
-  $('s-vget').textContent = `Baixar (${m.mb} MB)`;
-  $('s-vstate').textContent = !vs.runtime ? 'A voz local não está instalada: rode o instalador de novo.'
-   : vs.installing ? `Baixando… ${Math.round(vs.progress * 100)}%`
-   : vs.error ? 'Falhou: ' + vs.error
-   : m.installed ? 'Pronto. Sua voz é transcrita no próprio PC.' : 'Baixa uma vez e fica no PC.';
+  $('s-vget').textContent = L`Baixar (${m.mb} MB)`;
+  $('s-vstate').textContent = !vs.runtime ? L('A voz local não está instalada: rode o instalador de novo.')
+   : vs.installing ? L`Baixando… ${Math.round(vs.progress * 100)}%`
+   : vs.error ? L('Falhou: ') + vs.error
+   : m.installed ? L('Pronto. Sua voz é transcrita no próprio PC.') : L('Baixa uma vez e fica no PC.');
  };
  const fillVoice = () => {
   const vs = S.voice;
@@ -915,8 +935,8 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   $('s-vmodel').value = vs.model;
   $('s-vspeak').checked = vs.speak; $('s-vsend').checked = vs.send_on_release; $('s-vbarge').checked = !!vs.barge_in;
   loadVoices();
-  const list = voices.slice().sort((a, b) => (b.lang.startsWith('pt') - a.lang.startsWith('pt')) || (b.localService - a.localService));
-  $('s-vvoice').innerHTML = '<option value="">Automática (português, no PC)</option>' + list.map(x =>
+  const list = voices.slice().sort((a, b) => (b.lang.startsWith(SPOKEN) - a.lang.startsWith(SPOKEN)) || (b.localService - a.localService));
+  $('s-vvoice').innerHTML = '<option value="">' + L('Automática (português, no PC)') + '</option>' + list.map(x =>
    `<option value="${esc(x.name)}">${esc(x.name.replace(/^Microsoft /, '').replace(/ - .*$/, ''))} · ${esc(x.lang)}${x.localService ? '' : ' · online'}</option>`).join('');
   $('s-vvoice').value = voices.some(x => x.name === vs.voice_name) ? vs.voice_name : '';
   $('vvoice-fld').style.display = $('vbarge-fld').style.display = vs.speak ? '' : 'none';
@@ -926,7 +946,7 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
  $('s-vmodel').addEventListener('change', fillVoiceStatus);
  $('s-vspeak').addEventListener('change', () => { $('vvoice-fld').style.display = $('vbarge-fld').style.display = $('s-vspeak').checked ? '' : 'none'; });
  $('s-vget').addEventListener('click', () => api('voice/install', {model: $('s-vmodel').value}).catch(e => toast(e.message)));
- $('s-vtry').addEventListener('click', () => { speechSynthesis.cancel(); say('Oi, eu sou o FreeDive. É assim que eu falo.', $('s-vvoice').value); });
+ $('s-vtry').addEventListener('click', () => { speechSynthesis.cancel(); say(L('Oi, eu sou o FreeDive. É assim que eu falo.'), $('s-vvoice').value); });
  const closeSettings = () => { $('settings').classList.remove('open'); if (S) { theme = S.settings.theme || 'system'; applyTheme(); } };
  $('provs').addEventListener('change', e => {
   const sw = e.target.closest('input[role=switch]');
@@ -954,12 +974,13 @@ footer .model{margin-left:auto;max-width:55%;overflow:hidden;text-overflow:ellip
   try {
    const keyTyped = !!$('s-key').value.trim(), who = prov(provPick()).label || '';
    const res = await api('settings', {provider: provPick(), effort, model: $('s-model').value.trim(), key: $('s-key').value.trim() || null, clear_key: clearKey,
-    language: $('s-lang').value, theme: $('s-theme').value, live_provider: $('s-live').value, bubble: $('s-bubble').checked, fast_steps: $('s-fast').checked, screen_elements: $('s-elements').checked, think_first: $('s-think').checked, shield: $('s-shield').checked, plan_fallback: $('s-fallback').checked,
+    language: $('s-lang').value, ui_language: $('s-ui').value, theme: $('s-theme').value, live_provider: $('s-live').value, bubble: $('s-bubble').checked, fast_steps: $('s-fast').checked, screen_elements: $('s-elements').checked, think_first: $('s-think').checked, shield: $('s-shield').checked, plan_fallback: $('s-fallback').checked,
     voice_engine: $('s-vengine').value, voice_model: $('s-vmodel').value, speak_replies: $('s-vspeak').checked, barge_in: $('s-vbarge').checked,
     voice_name: $('s-vvoice').value, send_on_release: $('s-vsend').checked, hotkey: $('s-hotkey').value, voice_hotkey: $('s-vhotkey').value, seconds: Number($('s-secs').value), action_speed: $('s-speed').value});
+   if (res.reload) { location.reload(); return; }  // the page comes back in the other language
    closeSettings(); v = -1;
-   if (keyTyped && res.key_fp) showBanner(`Chave de <b>${esc(who)}</b> salva e criptografada pelo Windows. Impressão <code>sha256 ${esc(res.key_fp)}</code>.`);
-   else toast('Configurações salvas.');
+   if (keyTyped && res.key_fp) showBanner(L`Chave de <b>${esc(who)}</b> salva e criptografada pelo Windows. Impressão <code>sha256 ${esc(res.key_fp)}</code>.`);
+   else toast(L('Configurações salvas.'));
   } catch (e) { toast(e.message); }
  });
 

@@ -15,6 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 import freedive_core as core
+import i18n
+from i18n import tr
 
 if sys.platform == "win32":
     import winapi as osapi
@@ -39,6 +41,8 @@ def make_handler(fd: FreeDive):
     ui = ui.replace(b"/icon.png", icon_path.encode())
     logo_path = f"/logo-{hashlib.sha256(logo).hexdigest()[:8]}.svg"
     ui = ui.replace(b"/logo.svg", logo_path.encode())
+    # In English the page carries the translations; "<" escaped: they sit in a <script>.
+    english = ui.replace(b"/*EN*/null", json.dumps(i18n.EN, ensure_ascii=False).replace("<", "\\u003c").encode())
     csp = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; "
            "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
@@ -77,13 +81,13 @@ def make_handler(fd: FreeDive):
             if url.path == "/":
                 token = parse_qs(url.query).get("t", [""])[0]
                 # The token comes once, in the URL Edge opens; a reload has it in sessionStorage.
-                return self._send(200, ui, "text/html; charset=utf-8") if token in ("", fd.token) else self._send(403, b"", "text/plain")
+                return self._send(200, english if i18n.language() == "en" else ui, "text/html; charset=utf-8") if token in ("", fd.token) else self._send(403, b"", "text/plain")
             if url.path == logo_path:
                 return self._send(200, logo, "image/svg+xml")
             if url.path == icon_path:
                 return self._send(200, icon, "image/png")
             if not self._authed():
-                return self._json({"error": "sem acesso"}, 403)
+                return self._json({"error": tr("sem acesso")}, 403)
             if url.path == "/api/state":
                 query = parse_qs(url.query)
                 since = query.get("v", ["-1"])[0]
@@ -96,13 +100,13 @@ def make_handler(fd: FreeDive):
                 path = HISTORY / f"{shot}-{which}.jpg"
                 if shot.isdigit() and which in ("before", "after") and path.is_file():
                     return self._send(200, path.read_bytes(), "image/jpeg")
-                return self._json({"error": "não encontrado"}, 404)
+                return self._json({"error": tr("não encontrado")}, 404)
             if url.path == "/api/apps":
                 try:
                     return self._json({"apps": core.apps_for_picker(osapi.visible_app_executables())})
                 except OSError:
                     return self._json({"apps": []})
-            return self._json({"error": "não encontrado"}, 404)
+            return self._json({"error": tr("não encontrado")}, 404)
 
         def _voice(self):
             """A recording from the window: 16 kHz mono 16-bit PCM, at most a minute."""
@@ -112,14 +116,15 @@ def make_handler(fd: FreeDive):
                 size = -1
             limit = core.PCM_RATE * 2 * core.MAX_TALK_SECONDS + 1
             if not 0 <= size <= limit:
-                return self._json({"error": f"Fale no máximo {core.MAX_TALK_SECONDS} segundos por vez."}, 413)
+                return self._json({"error": tr("Fale no máximo {MAX_TALK_SECONDS} segundos por vez.",
+                                              MAX_TALK_SECONDS=core.MAX_TALK_SECONDS)}, 413)
             pcm = self.rfile.read(size)
             try:
                 text = fd.voice.transcribe(pcm, fd.settings, fd.keys)
             except core.RequestError as e:
                 return self._json({"error": str(e)}, 409)
             except Exception as e:  # noqa: BLE001 - a network or model error, shown in the window
-                return self._json({"error": f"Não consegui transcrever: {e}"}, 502)
+                return self._json({"error": tr("Não consegui transcrever: {e}", e=e)}, 502)
             return self._json({"text": text})
 
         def _live_audio(self):
@@ -129,7 +134,7 @@ def make_handler(fd: FreeDive):
             except ValueError:
                 size = -1
             if not 0 < size <= core.LIVE_RATE * 2 * 2 or size % 2:
-                return self._json({"error": "áudio inválido"}, 400)
+                return self._json({"error": tr("áudio inválido")}, 400)
             pcm = self.rfile.read(size)
             try:
                 fd.live.feed(pcm)
@@ -139,7 +144,7 @@ def make_handler(fd: FreeDive):
 
         def do_POST(self):
             if not self._authed():
-                return self._json({"error": "sem acesso"}, 403)
+                return self._json({"error": tr("sem acesso")}, 403)
             if urlsplit(self.path).path == "/api/voice":
                 return self._voice()
             if urlsplit(self.path).path == "/api/live/audio":
@@ -150,7 +155,7 @@ def make_handler(fd: FreeDive):
                 if not isinstance(body, dict):
                     raise ValueError
             except ValueError:
-                return self._json({"error": "pedido inválido"}, 400)
+                return self._json({"error": tr("pedido inválido")}, 400)
             path = urlsplit(self.path).path
             try:
                 if path == "/api/run":
@@ -160,7 +165,9 @@ def make_handler(fd: FreeDive):
                 elif path == "/api/stop":
                     fd.stop_run()
                 elif path == "/api/settings":
-                    return self._json({"ok": True, "key_fp": fd.apply_settings(body)})
+                    before = i18n.language()
+                    fp = fd.apply_settings(body)
+                    return self._json({"ok": True, "key_fp": fp, "reload": i18n.language() != before})
                 elif path == "/api/theme":
                     fd.set_theme(str(body.get("theme")))
                 elif path == "/api/mode":
@@ -170,7 +177,7 @@ def make_handler(fd: FreeDive):
                 elif path == "/api/update":
                     choice = body.get("check")
                     if choice not in ("on", "off"):
-                        raise core.RequestError("Escolha sim ou não.")
+                        raise core.RequestError(tr("Escolha sim ou não."))
                     with fd.lock:
                         fd.settings.update_check = choice
                         core.save_settings(SETTINGS, fd.settings)
@@ -193,7 +200,7 @@ def make_handler(fd: FreeDive):
                 elif path == "/api/voice/warm":
                     fd.voice.warm(fd.settings)
                 else:
-                    return self._json({"error": "não encontrado"}, 404)
+                    return self._json({"error": tr("não encontrado")}, 404)
             except core.ConsentNeeded as e:
                 return self._json({"error": str(e), "consent": "drive"}, 409)
             except core.RequestError as e:

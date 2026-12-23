@@ -11,6 +11,7 @@ import threading
 import time
 
 import freedive_core as core
+from i18n import tr
 from overlay import Overlay
 
 if sys.platform == "win32":
@@ -46,11 +47,11 @@ class Voice:
         runtime = bool(ls and ls.runtime_available())
         installed = bool(runtime and ls.installed(settings.voice_model))
         if settings.voice_engine == "openai":
-            ready, why = bool(keys.get("OPENAI_API_KEY")), "Falta a chave da OpenAI (Configurações, ChatGPT com o CLI desligado)."
+            ready, why = bool(keys.get("OPENAI_API_KEY")), tr("Falta a chave da OpenAI (Configurações, ChatGPT com o CLI desligado).")
         elif not runtime:
-            ready, why = False, "A voz local não está instalada. Rode o instalador do FreeDive de novo."
+            ready, why = False, tr("A voz local não está instalada. Rode o instalador do FreeDive de novo.")
         elif not installed:
-            ready, why = False, "Baixe o modelo de voz em Configurações > Voz."
+            ready, why = False, tr("Baixe o modelo de voz em Configurações > Voz.")
         else:
             ready, why = True, ""
         return {
@@ -59,17 +60,17 @@ class Voice:
             "error": self.error, "speak": settings.speak_replies, "voice_name": settings.voice_name,
             "barge_in": settings.barge_in,
             "send_on_release": settings.send_on_release,
-            "models": [{"id": k, "label": v[0], "mb": v[1], "installed": bool(runtime and ls.installed(k))}
+            "models": [{"id": k, "label": tr(v[0]), "mb": v[1], "installed": bool(runtime and ls.installed(k))}
                        for k, v in core.VOICE_MODELS.items()],
-            "engines": [{"id": k, "label": v} for k, v in core.VOICE_ENGINES.items()],
+            "engines": [{"id": k, "label": tr(v)} for k, v in core.VOICE_ENGINES.items()],
         }
 
     def install(self, spec: str) -> None:
         ls = self._local()
         if not ls or not ls.runtime_available():
-            raise core.RequestError("A voz local não está instalada. Rode o instalador do FreeDive de novo.")
+            raise core.RequestError(tr("A voz local não está instalada. Rode o instalador do FreeDive de novo."))
         if spec not in core.VOICE_MODELS:
-            raise core.RequestError("Modelo de voz desconhecido.")
+            raise core.RequestError(tr("Modelo de voz desconhecido."))
         if self.installing:
             return
         self.installing, self.progress, self.error = spec, 0.0, ""
@@ -105,14 +106,14 @@ class Voice:
         if settings.voice_engine == "openai":
             key = keys.get("OPENAI_API_KEY")
             if not key:
-                raise core.RequestError("Falta a chave da OpenAI para a voz.")
+                raise core.RequestError(tr("Falta a chave da OpenAI para a voz."))
             from freedive.audio.stt import OpenAITranscription
 
             stt = OpenAITranscription(core.OPENAI_STT_MODEL, key, "https://api.openai.com/v1", "openai", language)
             return asyncio.run(stt.transcribe(pcm, core.PCM_RATE))
         ls = self._local()
         if not ls:
-            raise core.RequestError("A voz local não está instalada. Rode o instalador do FreeDive de novo.")
+            raise core.RequestError(tr("A voz local não está instalada. Rode o instalador do FreeDive de novo."))
         try:
             return asyncio.run(ls.LocalTranscription(settings.voice_model, language).transcribe(pcm, core.PCM_RATE))
         except ls.LocalSpeechError as e:
@@ -195,15 +196,16 @@ class Live:
                 else:
                     self.agent_active = bool(d.get("active"))
             elif kind == "result":
-                self._note("act" if d["ok"] else "error", "Passo feito" if d["ok"] else f"Recusado: {d['error']}")
+                self._note("act" if d["ok"] else "error", tr("Passo feito") if d["ok"] else tr("Recusado: {error}",
+                                                                                          error=d["error"]))
             elif kind == "say":
                 self._note("agent", d["text"])
                 if self.bubble:
                     self.bubble.agent(d["text"])
             elif kind == "confirm" and not d["approved"]:
-                self._note("error", f"Recusado pela segurança: {d['what']}")
+                self._note("error", tr("Recusado pela segurança: {what}", what=d["what"]))
             elif kind == "stopped":
-                self._note("error", "Parado: Esc duas vezes")
+                self._note("error", tr("Parado: Esc duas vezes"))
             elif kind == "ink" and self.bubble:
                 self.bubble.ink(d)
             elif kind == "ask" and self.on_ask:
@@ -213,7 +215,7 @@ class Live:
         code = proc.wait()
         if proc is self.proc:
             if code and not self.error:
-                self.error = core.friendly(err.splitlines()[-1] if err else "o ao vivo parou")
+                self.error = core.friendly(err.splitlines()[-1] if err else tr("o ao vivo parou"))
             self.on = self.starting = False
             self.user_active = self.agent_active = False
             self.proc = None
@@ -224,13 +226,13 @@ class Live:
     def write(self, data: bytes) -> None:
         proc = self.proc
         if proc is None or proc.poll() is not None or not proc.stdin:
-            raise core.RequestError("O ao vivo não está ligado.")
+            raise core.RequestError(tr("O ao vivo não está ligado."))
         with self.write_lock:
             try:
                 proc.stdin.write(data)
                 proc.stdin.flush()
             except OSError:
-                raise core.RequestError("O ao vivo parou.") from None
+                raise core.RequestError(tr("O ao vivo parou.")) from None
 
     def feed(self, pcm: bytes) -> None:
         self.write(core.frame_audio(pcm))
@@ -313,12 +315,12 @@ class LocalLive:
                 self.mic = None
                 self.stop()
                 raise core.RequestError(str(e)[:1].upper() + str(e)[1:] + ".") from None
-        self._note("act", "Pode falar. Cada frase vira um pedido; diga \"para\" para cancelar.")
+        self._note("act", tr("Pode falar. Cada frase vira um pedido; diga \"para\" para cancelar."))
         self.on_change()
 
     def feed(self, pcm: bytes) -> None:
         if not self.on:
-            raise core.RequestError("O ao vivo não está ligado.")
+            raise core.RequestError(tr("O ao vivo não está ligado."))
         self.bubble.mic(core.voice_level(pcm))
         was = self.cutter.active
         sentences, early = self.cutter.feed_ex(pcm)
@@ -334,7 +336,7 @@ class LocalLive:
             start = end - len(sentence) / (core.LIVE_RATE * 2)
             if not self.barge_in() and self.echo.heard_own(start, end):
                 self.early.pop(early_id, None)
-                self._note("act", "Ignorei o som da minha própria voz.")
+                self._note("act", tr("Ignorei o som da minha própria voz."))
                 continue
             self.q.put((sentence, self.early.pop(early_id, None) if early_id else None))
         if self.cutter.active != was:
@@ -370,19 +372,20 @@ class LocalLive:
             self.bubble.user(text)
             command = core.voice_command(text)
             if command == "off":
-                self._note("act", "Desligado.")
+                self._note("act", tr("Desligado."))
                 threading.Thread(target=self.turn_off, daemon=True, name="turn-off").start()
             elif command == "stop":
                 if self.busy():
                     self.stop_run()
-                    self._note("act", "Parei o pedido.")
+                    self._note("act", tr("Parei o pedido."))
             elif core.misheard(text, self.language()):
-                self._note("act", f"Não entendi “{text}”.")
-                self.bubble.agent(f"Não entendi “{text}”. Diga de novo, ou “desliga” para parar de ouvir.")
+                self._note("act", tr("Não entendi “{what}”.", what=text))
+                self.bubble.agent(tr("Não entendi “{what}”. Diga de novo, ou “desliga” para parar de ouvir.",
+                                    what=text))
             elif self.busy() and core.is_chat(text):
                 self.chat(text)  # answered on the side; the request goes on
             elif self.busy():
-                self._note("act", "Nova instrução: troquei o pedido em andamento.")
+                self._note("act", tr("Nova instrução: troquei o pedido em andamento."))
                 try:
                     self.redirect(text, self.mode, self.app)
                 except core.RequestError as e:
