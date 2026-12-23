@@ -14,7 +14,7 @@ cleanup() {
   rm -rf "$WORK"
 }
 trap cleanup EXIT
-fail() { echo "FAIL: $1" >&2; echo "--- app log" >&2; cat "$WORK/app.log" >&2 || true; exit 1; }
+fail() { echo "::error::$1 | $(tail -n 6 "$WORK/app.log" 2>/dev/null | tr '\n' ' ' | cut -c1-900)"; echo "FAIL: $1" >&2; echo "--- app log" >&2; cat "$WORK/app.log" >&2 || true; exit 1; }
 
 cat >"$WORK/browser" <<EOF
 #!/bin/sh
@@ -39,7 +39,9 @@ PORT=$(printf '%s' "$URL" | sed -E 's#http://127.0.0.1:([0-9]+)/.*#\1#')
 TOKEN=$(printf '%s' "$URL" | sed -E 's#.*[?&]t=([^&]+).*#\1#')
 echo "window server on port $PORT"
 
-curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "$URL" | grep -q "<title>FreeDive</title>" || fail "the window page did not load"
+# To a file first: grep -q stops reading at the match, and curl then fails on the closed pipe.
+curl -fsS --retry 10 --retry-connrefused --retry-delay 1 -o "$WORK/page.html" "$URL" || fail "the window page was not served"
+grep -q "<title>FreeDive</title>" "$WORK/page.html" || fail "the window page did not load"
 curl -fsS -o /dev/null -w '%{http_code}\n' "http://127.0.0.1:$PORT/api/state" | grep -q 403 && true
 STATE=$(curl -fsS -H "X-FD: $TOKEN" "http://127.0.0.1:$PORT/api/state") || fail "/api/state refused the token"
 printf '%s' "$STATE" | python3 -c '
